@@ -18,22 +18,6 @@ using test_support::TempDir;
 using test_support::utf8_path;
 using test_support::write_file;
 
-namespace {
-
-std::string read_text(const fs::path& path)
-{
-    std::ifstream file(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
-
-std::string to_utf8(const fs::path& path)
-{
-    const auto text = path.u8string();
-    return {text.begin(), text.end()};
-}
-
-} // namespace
-
 TEST_CASE("les chemins des fiches de la corbeille s'encodent comme une URL")
 {
     CHECK(trash_detail::encode_trash_path("/home/max/Photos/IMG_0001.JPG") == "/home/max/Photos/IMG_0001.JPG");
@@ -65,6 +49,18 @@ TEST_CASE("une suppression definitive efface le fichier")
 #if defined(__linux__)
 
 namespace {
+
+std::string read_text(const fs::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+
+std::string to_utf8(const fs::path& path)
+{
+    const auto text = path.u8string();
+    return {text.begin(), text.end()};
+}
 
 // Une corbeille d'utilisateur à part, sur le même disque que les fichiers.
 class IsolatedTrash {

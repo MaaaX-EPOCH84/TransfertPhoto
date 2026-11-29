@@ -14,6 +14,7 @@
 #endif
 #include <windows.h>
 #include <objbase.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #elif defined(__linux__)
@@ -148,7 +149,9 @@ TrashResult move_to_trash(const fs::path& file)
         result.error = from_hresult(hr);
         return result;
     }
-    hr = operation->SetOperationFlags(FOF_NO_UI | FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE);
+    // Ni fenêtre, ni question, ni message d'erreur : FOF_NO_UI, écrit en entier.
+    hr = operation->SetOperationFlags(FOF_SILENT | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_NOCONFIRMMKDIR
+                                      | FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE);
     IShellItem* item = nullptr;
     if (SUCCEEDED(hr))
         hr = ::SHCreateItemFromParsingName(fs::absolute(file).c_str(), nullptr, IID_PPV_ARGS(&item));
