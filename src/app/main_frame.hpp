@@ -39,6 +39,8 @@ private:
     void show_analysis(Analysis analysis);
     void stop_worker();
     void show_grid();
+    void on_selection_changed();
+    void open_viewer(std::size_t index);
     void choose_folder(wxTextCtrl* field, const wxString& title);
 
     [[nodiscard]] Settings settings() const;
@@ -60,6 +62,9 @@ private:
     wxGauge* gauge_ = nullptr;
     wxStaticText* phase_ = nullptr;
     wxStaticText* summary_ = nullptr;
+    wxButton* select_all_ = nullptr;
+    wxButton* select_none_ = nullptr;
+    wxStaticText* selection_ = nullptr;
 
     // La source et la destination de la dernière analyse, gardées pour le
     // transfert qui suivra.

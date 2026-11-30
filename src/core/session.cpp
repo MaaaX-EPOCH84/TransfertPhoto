@@ -117,6 +117,14 @@ void TransferSession::select_all(bool selected)
     refresh_duplicates();
 }
 
+void TransferSession::set_selection(const std::vector<bool>& selected)
+{
+    if (selected.size() != selected_.size() || selected == selected_)
+        return;
+    selected_ = selected;
+    refresh_duplicates();
+}
+
 void TransferSession::refresh_duplicates()
 {
     duplicates_ = restrict_to_selection(analysis_.duplicates, selected_);

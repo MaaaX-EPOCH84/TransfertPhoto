@@ -1,11 +1,13 @@
 #include "main_frame.hpp"
 
+#include "photo_viewer.hpp"
 #include "text.hpp"
 
 #include "core/local_date_time.hpp"
 #include "core/media_format.hpp"
 #include "core/version.hpp"
 
+#include <wx/arrstr.h>
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/dirdlg.h>
@@ -124,6 +126,16 @@ MainFrame::MainFrame()
     summary_ = new wxStaticText(panel, wxID_ANY, fr("Choisissez une source et une destination, puis Analyser."));
     layout->Add(summary_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
+    // La sélection : ce qui sera transféré.
+    auto* choice = new wxBoxSizer(wxHORIZONTAL);
+    select_all_ = new wxButton(panel, wxID_ANY, fr("Tout sélectionner"));
+    select_none_ = new wxButton(panel, wxID_ANY, fr("Ne rien sélectionner"));
+    selection_ = new wxStaticText(panel, wxID_ANY, {});
+    choice->Add(select_all_, 0, wxRIGHT, 8);
+    choice->Add(select_none_, 0, wxRIGHT, 12);
+    choice->Add(selection_, 1, wxALIGN_CENTER_VERTICAL);
+    layout->Add(choice, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
+
     grid_ = new ThumbnailGrid(panel);
     layout->Add(grid_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
@@ -138,6 +150,10 @@ MainFrame::MainFrame()
     });
     analyse_->Bind(wxEVT_BUTTON, &MainFrame::on_analyse, this);
     stop_->Bind(wxEVT_BUTTON, &MainFrame::on_stop, this);
+    select_all_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { grid_->select_all(true); });
+    select_none_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { grid_->select_all(false); });
+    grid_->on_selection_changed = [this] { on_selection_changed(); };
+    grid_->on_open = [this](std::size_t index) { open_viewer(index); };
     Bind(wxEVT_CLOSE_WINDOW, &MainFrame::on_close, this);
 
     apply(load_settings(settings_file()));
@@ -193,6 +209,8 @@ void MainFrame::set_running(bool running)
     copy_->Enable(!running);
     move_->Enable(!running);
     sort_by_date_->Enable(!running);
+    select_all_->Enable(!running && session_);
+    select_none_->Enable(!running && session_);
     if (running)
         verify_->Disable();
     else
@@ -224,6 +242,7 @@ void MainFrame::on_analyse(wxCommandEvent&)
     source_ = std::make_unique<DirectorySource>(source_path);
     destination_ = std::make_unique<DirectorySource>(destination_path);
     summary_->SetLabel({});
+    selection_->SetLabel({});
     set_running(true);
 
     worker_ = std::jthread([this, destination_path, started = now()](std::stop_token stop) {
@@ -330,6 +349,7 @@ void MainFrame::show_analysis(Analysis analysis)
     session_->options().mode = move_->GetValue() ? TransferMode::move : TransferMode::copy;
     session_->options().sort_by_date = sort_by_date_->GetValue();
     session_->options().verify_copies = verify_->GetValue();
+    set_running(false);
     show_grid();
     // Le bilan a grandi : le panneau se remet en page.
     summary_->GetParent()->Layout();
@@ -338,6 +358,27 @@ void MainFrame::show_analysis(Analysis analysis)
 void MainFrame::show_grid()
 {
     const auto& analysis = session_->analysis();
+
+    // Les copies identiques de chaque photo de la source : combien dans la
+    // source, et si la destination en a une.
+    struct Copies {
+        std::size_t in_source = 0;
+        bool in_destination = false;
+    };
+    std::vector<Copies> copies(analysis.source.media.size());
+    for (const auto& group : analysis.duplicates.groups) {
+        Copies count;
+        for (const auto& member : group.members) {
+            if (member.side == Side::source)
+                ++count.in_source;
+            else
+                count.in_destination = true;
+        }
+        for (const auto& member : group.members)
+            if (member.side == Side::source && member.index < copies.size())
+                copies[member.index] = count;
+    }
+
     std::vector<GridItem> items;
     items.reserve(analysis.source.media.size());
     for (std::size_t i = 0; i < analysis.source.media.size(); ++i) {
@@ -356,14 +397,81 @@ void MainFrame::show_grid()
                                                                         : "modification";
         cell.date = fr(retained.has_time ? date : std::string(date).substr(0, 10));
         cell.origin = fr("date : ") + fr(origin);
+
+        // Ce qu'elle a d'anormal, en marques sur la vignette et en infobulle.
+        wxArrayString remarks;
+        switch (item.signature.verdict) {
+        case SignatureVerdict::matches:
+            break;
+        case SignatureVerdict::mismatch:
+            cell.suspicious_content = true;
+            remarks.Add(fr("! Le contenu ne correspond pas à l'extension"));
+            break;
+        case SignatureVerdict::unreadable:
+            cell.suspicious_content = true;
+            remarks.Add(fr("! Le début du fichier n'a pas pu être lu"));
+            break;
+        }
+        if (const auto& verdict = analysis.verdicts[i]; !verdict.plausible()) {
+            cell.doubtful_date = true;
+            const auto reasons = verdict.reasons;
+            const char* why = (reasons & ImplausibleReason::future)         ? "dans le futur"
+                              : (reasons & ImplausibleReason::null_date)    ? "nulle"
+                              : (reasons & ImplausibleReason::known_origin) ? "remise à zéro (horloge non réglée)"
+                                                                            : "bien antérieure au reste";
+            remarks.Add(fr("? Date invraisemblable : ") + fr(why));
+        }
+        if (const auto& count = copies[i]; count.in_source > 1 || count.in_destination) {
+            cell.duplicate = true;
+            if (count.in_destination)
+                remarks.Add(fr("= Déjà dans la destination"));
+            if (count.in_source == 2)
+                remarks.Add(fr("= Une autre copie identique dans la source"));
+            else if (count.in_source > 2)
+                remarks.Add(fr("= ") << (count.in_source - 1) << fr(" autres copies identiques dans la source"));
+        }
+        cell.remarks = wxJoin(remarks, '\n', 0);
         items.push_back(std::move(cell));
     }
     grid_->set_items(std::move(items));
+    on_selection_changed();
 
+    grid_->SetFocus();
     thumbnails_ = std::make_unique<ThumbnailLoader>(
         *source_, analysis.source, [this](std::size_t index, std::vector<std::uint8_t> jpeg) {
             CallAfter([this, index, jpeg = std::move(jpeg)]() mutable { grid_->set_thumbnail(index, std::move(jpeg)); });
         });
+}
+
+void MainFrame::on_selection_changed()
+{
+    if (!session_)
+        return;
+    session_->set_selection(grid_->selection());
+    const auto chosen = grid_->selected_count();
+    const auto total = grid_->size();
+    wxString text;
+    if (chosen == 0)
+        text = fr("Rien de sélectionné : rien ne sera transféré.");
+    else if (chosen == total)
+        text << fr("Toutes sélectionnées (") << total << fr(") : elles seront transférées.");
+    else if (chosen == 1)
+        text << fr("1 sur ") << total << fr(" sélectionnée : seule elle sera transférée, les autres restent sur la source.");
+    else
+        text << chosen << fr(" sur ") << total
+             << fr(" sélectionnées : seules elles seront transférées, les autres restent sur la source.");
+    selection_->SetLabel(text);
+}
+
+void MainFrame::open_viewer(std::size_t index)
+{
+    if (!session_ || !source_ || index >= session_->analysis().source.media.size())
+        return;
+    const auto& item = session_->analysis().source.media[index];
+    const auto& cell = grid_->item(index);
+    PhotoViewer viewer(this, *source_, item,
+                       fr(item.entry.relative_path) + fr(" — ") + cell.date + " (" + cell.origin + ")");
+    viewer.ShowModal();
 }
 
 } // namespace transfertphoto::app

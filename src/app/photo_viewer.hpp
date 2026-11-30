@@ -1,0 +1,43 @@
+#pragma once
+
+#include "core/inventory.hpp"
+#include "core/source.hpp"
+
+#include <wx/bitmap.h>
+#include <wx/dialog.h>
+#include <wx/image.h>
+
+#include <thread>
+#include <vector>
+
+class wxPanel;
+class wxPaintEvent;
+
+namespace transfertphoto::app {
+
+// Une photo en grand. Le JPEG est décodé en entier dans un fil à part, réduit
+// à la taille de l'écran, et la fenêtre ne se fige pas en attendant. Les
+// autres formats n'ont pas encore d'aperçu (étape 7).
+class PhotoViewer final : public wxDialog {
+public:
+    PhotoViewer(wxWindow* parent, Source& source, const MediaItem& item, const wxString& caption);
+    ~PhotoViewer() override;
+
+private:
+    struct Pixels {
+        int width = 0;
+        int height = 0;
+        std::vector<unsigned char> rgb; // vide si la photo ne s'est pas lue
+    };
+
+    void on_paint(wxPaintEvent& event);
+    void show(const Pixels& pixels);
+
+    wxPanel* canvas_ = nullptr;
+    wxImage image_;   // la photo, déjà réduite à la taille de l'écran
+    wxBitmap shown_;  // à la taille du cadre, refaite quand il change
+    wxString message_;
+    std::jthread worker_;
+};
+
+} // namespace transfertphoto::app

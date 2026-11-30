@@ -2,6 +2,8 @@ add_executable(TransfertPhoto WIN32 MACOSX_BUNDLE
     main.cpp
     main_frame.cpp
     main_frame.hpp
+    photo_viewer.cpp
+    photo_viewer.hpp
     text.hpp
     thumbnail_grid.cpp
     thumbnail_grid.hpp

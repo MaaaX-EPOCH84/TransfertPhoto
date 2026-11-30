@@ -84,6 +84,10 @@ public:
     [[nodiscard]] const std::vector<bool>& selection() const { return selected_; }
     void select(std::size_t media_index, bool selected);
     void select_all(bool selected);
+    // Toute la sélection d'un coup, telle que la grille la tient : les
+    // doublons ne se recalculent qu'une fois, et seulement si elle a changé.
+    // Une sélection qui n'a pas un rang par photo ou vidéo est ignorée.
+    void set_selection(const std::vector<bool>& selected);
 
     // Les doublons de la sélection : c'est sur eux que portent les questions.
     [[nodiscard]] const DuplicateSearch& duplicates() const { return duplicates_; }

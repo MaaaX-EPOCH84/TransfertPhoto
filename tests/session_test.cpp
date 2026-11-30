@@ -157,6 +157,37 @@ TEST_CASE("changer la selection efface les reponses propres, pas appliquer a tou
     CHECK(session.duplicate_answers().all_between == BetweenChoice::skip);
 }
 
+TEST_CASE("la selection se donne d'un coup, comme la grille la tient")
+{
+    Fixture f;
+    TransferSession session(f.analysis());
+    const auto& source = session.analysis().source;
+    session.duplicate_answers().groups.resize(1);
+    session.duplicate_answers().all_between = BetweenChoice::skip;
+
+    // La même sélection : rien ne change, les réponses restent.
+    session.set_selection(std::vector<bool>(source.media.size(), true));
+    CHECK(session.duplicate_answers().groups.size() == 1);
+
+    // Une sélection qui n'a pas le bon nombre de rangs est ignorée.
+    session.set_selection({false});
+    CHECK(std::ranges::all_of(session.selection(), [](bool chosen) { return chosen; }));
+    CHECK(session.duplicate_answers().groups.size() == 1);
+
+    // Deux photos retirées d'un coup : comme deux select().
+    auto selected = session.selection();
+    selected[index_of(source, "DCIM/IMG_0002.JPG")] = false;
+    selected[index_of(source, "COPIE/IMG_0003.JPG")] = false;
+    session.set_selection(selected);
+    CHECK(session.selection() == selected);
+    CHECK(session.duplicates().groups.empty());
+    CHECK(session.duplicate_answers().groups.empty());
+    CHECK(session.duplicate_answers().all_between == BetweenChoice::skip);
+    const auto plan = session.plan();
+    REQUIRE(plan.ready());
+    CHECK(plan.not_selected.size() == 2);
+}
+
 TEST_CASE("le transfert d'une session ecrit son journal")
 {
     Fixture f;

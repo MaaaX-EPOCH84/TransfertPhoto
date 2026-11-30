@@ -3,6 +3,7 @@
 #include "core/media_format.hpp"
 #include "core/preview.hpp"
 
+#include <wx/log.h>
 #include <wx/mstream.h>
 
 #include <algorithm>
@@ -37,6 +38,9 @@ wxImage decode(const std::vector<std::uint8_t>& jpeg, int max_side = 0)
         image.SetOption(wxIMAGE_OPTION_MAX_WIDTH, max_side);
         image.SetOption(wxIMAGE_OPTION_MAX_HEIGHT, max_side);
     }
+    // Un fichier qui n'est pas un JPEG se signale dans la grille, pas par
+    // une boîte d'erreur : le journal de wxWidgets se tait, pour ce fil seul.
+    const wxLogNull quiet;
     if (!image.LoadFile(stream, wxBITMAP_TYPE_JPEG))
         return {};
     return image;
