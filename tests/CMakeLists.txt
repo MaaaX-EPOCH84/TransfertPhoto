@@ -49,6 +49,7 @@ add_executable(transfertphoto_tests
     safe_copy_test.cpp
     source_io_test.cpp
     test_files.hpp
+    transfer_end_to_end_test.cpp
     transfer_plan_test.cpp
     transfer_test.cpp
     trash_test.cpp
