@@ -2,7 +2,11 @@ add_executable(TransfertPhoto WIN32 MACOSX_BUNDLE
     main.cpp
     main_frame.cpp
     main_frame.hpp
-    text.hpp)
+    text.hpp
+    thumbnail_grid.cpp
+    thumbnail_grid.hpp
+    thumbnails.cpp
+    thumbnails.hpp)
 
 # L'analyse et le transfert tournent dans un fil à part.
 find_package(Threads REQUIRED)

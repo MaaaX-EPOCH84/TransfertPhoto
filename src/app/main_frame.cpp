@@ -77,7 +77,7 @@ wxString human_bytes(std::uint64_t bytes)
 }
 
 MainFrame::MainFrame()
-    : wxFrame(nullptr, wxID_ANY, fr("TransfertPhoto ") + fr(version()), wxDefaultPosition, wxSize(760, 560))
+    : wxFrame(nullptr, wxID_ANY, fr("TransfertPhoto ") + fr(version()), wxDefaultPosition, wxSize(960, 700))
 {
     auto* panel = new wxPanel(this);
     auto* layout = new wxBoxSizer(wxVERTICAL);
@@ -122,7 +122,10 @@ MainFrame::MainFrame()
     layout->Add(phase_, 0, wxEXPAND | wxALL, 12);
 
     summary_ = new wxStaticText(panel, wxID_ANY, fr("Choisissez une source et une destination, puis Analyser."));
-    layout->Add(summary_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
+    layout->Add(summary_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
+
+    grid_ = new ThumbnailGrid(panel);
+    layout->Add(grid_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
     panel->SetSizer(layout);
 
@@ -215,6 +218,8 @@ void MainFrame::on_analyse(wxCommandEvent&)
     }
 
     (void)save_settings(settings_file(), settings());
+    thumbnails_.reset();
+    grid_->set_items({});
     session_.reset();
     source_ = std::make_unique<DirectorySource>(source_path);
     destination_ = std::make_unique<DirectorySource>(destination_path);
@@ -263,6 +268,7 @@ void MainFrame::stop_worker()
 void MainFrame::on_close(wxCloseEvent&)
 {
     stop_worker();
+    thumbnails_.reset();
     (void)save_settings(settings_file(), settings());
     Destroy();
 }
@@ -324,7 +330,40 @@ void MainFrame::show_analysis(Analysis analysis)
     session_->options().mode = move_->GetValue() ? TransferMode::move : TransferMode::copy;
     session_->options().sort_by_date = sort_by_date_->GetValue();
     session_->options().verify_copies = verify_->GetValue();
-    Layout();
+    show_grid();
+    // Le bilan a grandi : le panneau se remet en page.
+    summary_->GetParent()->Layout();
+}
+
+void MainFrame::show_grid()
+{
+    const auto& analysis = session_->analysis();
+    std::vector<GridItem> items;
+    items.reserve(analysis.source.media.size());
+    for (std::size_t i = 0; i < analysis.source.media.size(); ++i) {
+        const auto& item = analysis.source.media[i];
+        const auto& path = item.entry.relative_path;
+        GridItem cell;
+        cell.name = fr(std::string_view(path).substr(path.rfind('/') == std::string::npos ? 0 : path.rfind('/') + 1));
+        const auto dot = path.rfind('.');
+        cell.kind = fr(dot == std::string::npos ? std::string() : path.substr(dot + 1)).Upper();
+        const auto& retained = analysis.source_dating.media[i].retained();
+        char date[32];
+        std::snprintf(date, sizeof date, "%02u/%02u/%04d %02u:%02u", retained.value.day, retained.value.month,
+                      retained.value.year, retained.value.hour, retained.value.minute);
+        const char* origin = retained.origin == DateOrigin::metadata    ? "métadonnées"
+                             : retained.origin == DateOrigin::file_name ? "nom"
+                                                                        : "modification";
+        cell.date = fr(retained.has_time ? date : std::string(date).substr(0, 10));
+        cell.origin = fr("date : ") + fr(origin);
+        items.push_back(std::move(cell));
+    }
+    grid_->set_items(std::move(items));
+
+    thumbnails_ = std::make_unique<ThumbnailLoader>(
+        *source_, analysis.source, [this](std::size_t index, std::vector<std::uint8_t> jpeg) {
+            CallAfter([this, index, jpeg = std::move(jpeg)]() mutable { grid_->set_thumbnail(index, std::move(jpeg)); });
+        });
 }
 
 } // namespace transfertphoto::app

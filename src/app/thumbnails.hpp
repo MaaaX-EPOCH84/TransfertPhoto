@@ -1,0 +1,62 @@
+#pragma once
+
+#include "core/inventory.hpp"
+#include "core/source.hpp"
+
+#include <wx/image.h>
+
+#include <atomic>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+namespace transfertphoto::app {
+
+// Le grand côté d'une vignette, en pixels.
+inline constexpr int thumbnail_side = 160;
+
+// Tourne ou retourne une image selon son orientation EXIF (1 à 8).
+[[nodiscard]] wxImage oriented(const wxImage& image, unsigned orientation);
+
+// La vignette d'une photo JPEG, en JPEG, tournée et réduite : la vignette
+// intégrée à l'EXIF quand elle existe, sinon la photo décodée à taille
+// réduite. Vide pour un autre format (en attendant E7) ou si rien ne se lit.
+// Gardées compressées, des milliers de vignettes tiennent en mémoire.
+[[nodiscard]] std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item);
+
+// Prépare les vignettes dans un fil à part, de priorité basse, sans jamais
+// ralentir la fenêtre ; en pause pendant un transfert, qui passe avant.
+class ThumbnailLoader {
+public:
+    using Ready = std::function<void(std::size_t index, std::vector<std::uint8_t> jpeg)>;
+
+    // ready est appelé depuis le fil de travail : à lui de repasser au fil de
+    // la fenêtre (CallAfter).
+    ThumbnailLoader(Source& source, const Inventory& inventory, Ready ready);
+    ~ThumbnailLoader();
+    ThumbnailLoader(const ThumbnailLoader&) = delete;
+    ThumbnailLoader& operator=(const ThumbnailLoader&) = delete;
+
+    void pause(bool paused);
+
+private:
+    void run(std::stop_token stop);
+
+    Source& source_;
+    const Inventory& inventory_;
+    Ready ready_;
+    std::mutex mutex_;
+    std::condition_variable_any wake_;
+    bool paused_ = false;
+    std::jthread worker_;
+};
+
+// Abaisse la priorité du fil appelant, pour que le travail de fond laisse la
+// main à la fenêtre et au transfert.
+void lower_current_thread_priority() noexcept;
+
+} // namespace transfertphoto::app

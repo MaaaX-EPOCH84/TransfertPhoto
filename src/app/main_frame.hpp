@@ -3,6 +3,8 @@
 #include "core/directory_source.hpp"
 #include "core/session.hpp"
 #include "core/settings.hpp"
+#include "thumbnail_grid.hpp"
+#include "thumbnails.hpp"
 
 #include <wx/frame.h>
 
@@ -36,6 +38,7 @@ private:
     void show_progress(const AnalysisProgress& progress);
     void show_analysis(Analysis analysis);
     void stop_worker();
+    void show_grid();
     void choose_folder(wxTextCtrl* field, const wxString& title);
 
     [[nodiscard]] Settings settings() const;
@@ -63,6 +66,9 @@ private:
     std::unique_ptr<DirectorySource> source_;
     std::unique_ptr<DirectorySource> destination_;
     std::unique_ptr<TransferSession> session_;
+    // Après la session, qu'il lit : détruit avant elle.
+    std::unique_ptr<ThumbnailLoader> thumbnails_;
+    ThumbnailGrid* grid_ = nullptr;
 
     // L'analyse se fait dans ce fil, pour que la fenêtre ne se fige jamais.
     std::jthread worker_;

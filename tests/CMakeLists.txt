@@ -46,6 +46,7 @@ add_executable(transfertphoto_tests
     memory_source.hpp
     name_date_test.cpp
     photo_date_test.cpp
+    preview_test.cpp
     safe_copy_test.cpp
     session_test.cpp
     settings_test.cpp

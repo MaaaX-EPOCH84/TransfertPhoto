@@ -42,6 +42,8 @@ add_library(transfertphoto_core STATIC
     name_date.hpp
     photo_date.cpp
     photo_date.hpp
+    preview.cpp
+    preview.hpp
     safe_copy.cpp
     safe_copy.hpp
     session.cpp
