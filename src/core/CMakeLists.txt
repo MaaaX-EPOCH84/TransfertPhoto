@@ -2,10 +2,14 @@
 add_library(transfertphoto_core STATIC
     byte_compare.cpp
     byte_compare.hpp
+    cleanup.cpp
+    cleanup.hpp
     companion.cpp
     companion.hpp
     dating.cpp
     dating.hpp
+    deleter.cpp
+    deleter.hpp
     destination.cpp
     destination.hpp
     destination_path.cpp

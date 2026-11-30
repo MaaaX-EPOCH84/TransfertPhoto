@@ -22,6 +22,7 @@ include(Catch)
 
 add_executable(transfertphoto_tests
     byte_compare_test.cpp
+    cleanup_test.cpp
     companion_test.cpp
     dating_test.cpp
     destination_path_test.cpp
@@ -34,6 +35,7 @@ add_executable(transfertphoto_tests
     entry_filter_test.cpp
     exif_samples.hpp
     exiv2_test.cpp
+    fake_deleter.hpp
     file_hash_test.cpp
     implausible_date_test.cpp
     inventory_test.cpp
