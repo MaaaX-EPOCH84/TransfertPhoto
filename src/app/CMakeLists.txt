@@ -1,11 +1,18 @@
 add_executable(TransfertPhoto WIN32 MACOSX_BUNDLE
-    main.cpp)
+    main.cpp
+    main_frame.cpp
+    main_frame.hpp
+    text.hpp)
+
+# L'analyse et le transfert tournent dans un fil à part.
+find_package(Threads REQUIRED)
 
 target_link_libraries(TransfertPhoto PRIVATE
     transfertphoto::core
     transfertphoto_warnings
     wx::core
-    wx::base)
+    wx::base
+    Threads::Threads)
 
 set_target_properties(TransfertPhoto PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"

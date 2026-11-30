@@ -1,0 +1,71 @@
+#pragma once
+
+#include "core/directory_source.hpp"
+#include "core/session.hpp"
+#include "core/settings.hpp"
+
+#include <wx/frame.h>
+
+#include <chrono>
+#include <memory>
+#include <thread>
+
+class wxButton;
+class wxCheckBox;
+class wxCloseEvent;
+class wxCommandEvent;
+class wxGauge;
+class wxRadioButton;
+class wxStaticText;
+class wxTextCtrl;
+
+namespace transfertphoto::app {
+
+// La fenêtre principale : où prendre, où ranger, comment, puis l'analyse.
+class MainFrame final : public wxFrame {
+public:
+    MainFrame();
+    ~MainFrame() override;
+
+private:
+    void on_analyse(wxCommandEvent& event);
+    void on_stop(wxCommandEvent& event);
+    void on_close(wxCloseEvent& event);
+    void update_options();
+    void set_running(bool running);
+    void show_progress(const AnalysisProgress& progress);
+    void show_analysis(Analysis analysis);
+    void stop_worker();
+    void choose_folder(wxTextCtrl* field, const wxString& title);
+
+    [[nodiscard]] Settings settings() const;
+    void apply(const Settings& settings);
+
+    // Un champ de dossier : le chemin, et un bouton qui ouvre le dialogue du
+    // système. wxDirPickerCtrl afficherait « Browse », wxWidgets n'ayant pas
+    // ses traductions ici.
+    wxTextCtrl* source_picker_ = nullptr;
+    wxTextCtrl* destination_picker_ = nullptr;
+    wxButton* source_button_ = nullptr;
+    wxButton* destination_button_ = nullptr;
+    wxRadioButton* copy_ = nullptr;
+    wxRadioButton* move_ = nullptr;
+    wxCheckBox* sort_by_date_ = nullptr;
+    wxCheckBox* verify_ = nullptr;
+    wxButton* analyse_ = nullptr;
+    wxButton* stop_ = nullptr;
+    wxGauge* gauge_ = nullptr;
+    wxStaticText* phase_ = nullptr;
+    wxStaticText* summary_ = nullptr;
+
+    // La source et la destination de la dernière analyse, gardées pour le
+    // transfert qui suivra.
+    std::unique_ptr<DirectorySource> source_;
+    std::unique_ptr<DirectorySource> destination_;
+    std::unique_ptr<TransferSession> session_;
+
+    // L'analyse se fait dans ce fil, pour que la fenêtre ne se fige jamais.
+    std::jthread worker_;
+};
+
+} // namespace transfertphoto::app
