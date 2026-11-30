@@ -3,6 +3,7 @@
 #include "core/directory_source.hpp"
 #include "core/session.hpp"
 #include "core/settings.hpp"
+#include "question_dialogs.hpp"
 #include "thumbnail_grid.hpp"
 #include "thumbnails.hpp"
 
@@ -41,6 +42,9 @@ private:
     void show_grid();
     void on_selection_changed();
     void open_viewer(std::size_t index);
+    void on_transfer(wxCommandEvent& event);
+    [[nodiscard]] FileView file_view(FileRef file);
+    void sync_options();
     void choose_folder(wxTextCtrl* field, const wxString& title);
 
     [[nodiscard]] Settings settings() const;
@@ -65,6 +69,7 @@ private:
     wxButton* select_all_ = nullptr;
     wxButton* select_none_ = nullptr;
     wxStaticText* selection_ = nullptr;
+    wxButton* transfer_ = nullptr;
 
     // La source et la destination de la dernière analyse, gardées pour le
     // transfert qui suivra.

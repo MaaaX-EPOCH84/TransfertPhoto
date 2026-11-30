@@ -1,5 +1,6 @@
 #include "main_frame.hpp"
 
+#include "labels.hpp"
 #include "photo_viewer.hpp"
 #include "text.hpp"
 
@@ -133,7 +134,10 @@ MainFrame::MainFrame()
     selection_ = new wxStaticText(panel, wxID_ANY, {});
     choice->Add(select_all_, 0, wxRIGHT, 8);
     choice->Add(select_none_, 0, wxRIGHT, 12);
-    choice->Add(selection_, 1, wxALIGN_CENTER_VERTICAL);
+    choice->Add(selection_, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
+    // Les questions d'abord, puis le récapitulatif.
+    transfer_ = new wxButton(panel, wxID_ANY, fr("Transférer…"));
+    choice->Add(transfer_, 0);
     layout->Add(choice, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
     grid_ = new ThumbnailGrid(panel);
@@ -143,6 +147,9 @@ MainFrame::MainFrame()
 
     copy_->Bind(wxEVT_RADIOBUTTON, [this](wxCommandEvent&) { update_options(); });
     move_->Bind(wxEVT_RADIOBUTTON, [this](wxCommandEvent&) { update_options(); });
+    sort_by_date_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { sync_options(); });
+    verify_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { sync_options(); });
+    transfer_->Bind(wxEVT_BUTTON, &MainFrame::on_transfer, this);
     source_button_->Bind(wxEVT_BUTTON,
                          [this](wxCommandEvent&) { choose_folder(source_picker_, fr("Choisir la source")); });
     destination_button_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
@@ -196,6 +203,19 @@ void MainFrame::update_options()
     } else {
         verify_->Enable(worker_.joinable() ? false : true);
     }
+    sync_options();
+}
+
+void MainFrame::sync_options()
+{
+    // Les options se changent encore après l'analyse : les choix offerts
+    // devant un doublon en dépendent.
+    if (!session_)
+        return;
+    auto& options = session_->options();
+    options.mode = move_->GetValue() ? TransferMode::move : TransferMode::copy;
+    options.sort_by_date = sort_by_date_->GetValue();
+    options.verify_copies = verify_->GetValue();
 }
 
 void MainFrame::set_running(bool running)
@@ -211,6 +231,7 @@ void MainFrame::set_running(bool running)
     sort_by_date_->Enable(!running);
     select_all_->Enable(!running && session_);
     select_none_->Enable(!running && session_);
+    transfer_->Enable(!running && session_);
     if (running)
         verify_->Disable();
     else
@@ -346,9 +367,7 @@ void MainFrame::show_analysis(Analysis analysis)
     phase_->SetLabel(fr("Analyse terminée."));
 
     session_ = std::make_unique<TransferSession>(std::move(analysis));
-    session_->options().mode = move_->GetValue() ? TransferMode::move : TransferMode::copy;
-    session_->options().sort_by_date = sort_by_date_->GetValue();
-    session_->options().verify_copies = verify_->GetValue();
+    sync_options();
     set_running(false);
     show_grid();
     // Le bilan a grandi : le panneau se remet en page.
@@ -389,14 +408,8 @@ void MainFrame::show_grid()
         const auto dot = path.rfind('.');
         cell.kind = fr(dot == std::string::npos ? std::string() : path.substr(dot + 1)).Upper();
         const auto& retained = analysis.source_dating.media[i].retained();
-        char date[32];
-        std::snprintf(date, sizeof date, "%02u/%02u/%04d %02u:%02u", retained.value.day, retained.value.month,
-                      retained.value.year, retained.value.hour, retained.value.minute);
-        const char* origin = retained.origin == DateOrigin::metadata    ? "métadonnées"
-                             : retained.origin == DateOrigin::file_name ? "nom"
-                                                                        : "modification";
-        cell.date = fr(retained.has_time ? date : std::string(date).substr(0, 10));
-        cell.origin = fr("date : ") + fr(origin);
+        cell.date = date_text(retained);
+        cell.origin = fr("date : ") + origin_text(retained.origin);
 
         // Ce qu'elle a d'anormal, en marques sur la vignette et en infobulle.
         wxArrayString remarks;
@@ -414,12 +427,7 @@ void MainFrame::show_grid()
         }
         if (const auto& verdict = analysis.verdicts[i]; !verdict.plausible()) {
             cell.doubtful_date = true;
-            const auto reasons = verdict.reasons;
-            const char* why = (reasons & ImplausibleReason::future)         ? "dans le futur"
-                              : (reasons & ImplausibleReason::null_date)    ? "nulle"
-                              : (reasons & ImplausibleReason::known_origin) ? "remise à zéro (horloge non réglée)"
-                                                                            : "bien antérieure au reste";
-            remarks.Add(fr("? Date invraisemblable : ") + fr(why));
+            remarks.Add(fr("? Date invraisemblable : ") + implausible_text(verdict.reasons));
         }
         if (const auto& count = copies[i]; count.in_source > 1 || count.in_destination) {
             cell.duplicate = true;
@@ -461,6 +469,63 @@ void MainFrame::on_selection_changed()
         text << chosen << fr(" sur ") << total
              << fr(" sélectionnées : seules elles seront transférées, les autres restent sur la source.");
     selection_->SetLabel(text);
+}
+
+FileView MainFrame::file_view(FileRef file)
+{
+    const auto& analysis = session_->analysis();
+    const bool from_source = file.side == Side::source;
+    const auto& item = (from_source ? analysis.source : analysis.destination).media.at(file.index);
+    const auto& dating = (from_source ? analysis.source_dating : analysis.destination_dating).media.at(file.index);
+    const auto& path = item.entry.relative_path;
+
+    FileView view;
+    view.path = fr(path);
+    const auto slash = path.rfind('/');
+    view.name = fr(slash == std::string::npos ? path : path.substr(slash + 1));
+    const auto dot = path.rfind('.');
+    view.kind = fr(dot == std::string::npos ? std::string() : path.substr(dot + 1)).Upper();
+    view.date = date_text(dating.retained()) + " (" + origin_text(dating.retained().origin) + ")";
+    // La vignette de la grille quand elle est prête ; sinon, et pour la
+    // destination, faite sur-le-champ : il n'y a que quelques copies.
+    if (from_source)
+        view.jpeg = grid_->item(file.index).jpeg;
+    if (view.jpeg.empty())
+        view.jpeg = make_thumbnail(from_source ? *source_ : *destination_, item);
+    return view;
+}
+
+void MainFrame::on_transfer(wxCommandEvent&)
+{
+    if (!session_)
+        return;
+    sync_options();
+    if (grid_->selected_count() == 0) {
+        wxMessageBox(fr("Rien n'est sélectionné : il n'y a rien à transférer."), fr("TransfertPhoto"),
+                     wxOK | wxICON_INFORMATION, this);
+        return;
+    }
+
+    // Une question par dialogue, les doublons avant les dates. Chaque réponse
+    // peut en régler d'autres (« appliquer à tous ») : le plan se refait
+    // après chacune.
+    for (;;) {
+        const auto plan = session_->plan();
+        const auto remaining = plan.pending_duplicates.size() + plan.pending_dates.size();
+        if (remaining == 0)
+            break;
+        const bool answered =
+            !plan.pending_duplicates.empty()
+                ? ask_duplicate(this, *session_, plan.pending_duplicates.front(),
+                                [this](FileRef file) { return file_view(file); }, remaining - 1)
+                : ask_date(this, *session_, plan.pending_dates.front(),
+                           file_view({Side::source, plan.pending_dates.front()}), remaining - 1);
+        if (!answered) {
+            phase_->SetLabel(fr("Questions interrompues : Transférer… reprendra là, les réponses données restent."));
+            return;
+        }
+    }
+    phase_->SetLabel(fr("Toutes les questions ont une réponse."));
 }
 
 void MainFrame::open_viewer(std::size_t index)

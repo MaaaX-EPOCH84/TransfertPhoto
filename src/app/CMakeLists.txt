@@ -1,9 +1,13 @@
 add_executable(TransfertPhoto WIN32 MACOSX_BUNDLE
+    labels.cpp
+    labels.hpp
     main.cpp
     main_frame.cpp
     main_frame.hpp
     photo_viewer.cpp
     photo_viewer.hpp
+    question_dialogs.cpp
+    question_dialogs.hpp
     text.hpp
     thumbnail_grid.cpp
     thumbnail_grid.hpp
