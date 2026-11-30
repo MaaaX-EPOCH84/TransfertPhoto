@@ -30,6 +30,8 @@ add_library(transfertphoto_core STATIC
     implausible_date.hpp
     inventory.cpp
     inventory.hpp
+    journal.cpp
+    journal.hpp
     local_date_time.cpp
     local_date_time.hpp
     media_format.cpp
