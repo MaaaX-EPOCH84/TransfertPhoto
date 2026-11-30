@@ -31,8 +31,10 @@ TransferPlan plan_transfer(const Inventory& source, const Dating& source_dating,
                            const std::vector<DateVerdict>& verdicts, const DateAnswers& date_answers,
                            const Inventory& destination, const DuplicateSearch& duplicates,
                            const DuplicateAnswers& duplicate_answers, const TransferOptions& options,
-                           const DestinationDate& destination_date, std::optional<std::uint64_t> free_space)
+                           const DestinationDate& destination_date, std::optional<std::uint64_t> free_space,
+                           const std::vector<bool>& selected)
 {
+    const auto is_selected = [&](std::size_t i) { return selected.empty() || (i < selected.size() && selected[i]); };
     TransferPlan plan;
     plan.free_space = free_space;
 
@@ -40,6 +42,8 @@ TransferPlan plan_transfer(const Inventory& source, const Dating& source_dating,
     plan.pending_duplicates = pending_questions(duplicates, duplicate_answers, options.mode);
     std::vector<Placement> placements(source.media.size());
     for (std::size_t i = 0; i < source.media.size(); ++i) {
+        if (!is_selected(i))
+            continue;
         const auto own = i < date_answers.media.size() ? date_answers.media[i] : std::nullopt;
         placements[i] = place(source_dating.media[i], verdicts[i], own ? own : date_answers.all, options.sort_by_date);
         if (placements[i].kind == Placement::Kind::pending)
@@ -55,6 +59,10 @@ TransferPlan plan_transfer(const Inventory& source, const Dating& source_dating,
 
     NameAllocator names(existing_paths(destination));
     for (std::size_t i = 0; i < source.media.size(); ++i) {
+        if (!is_selected(i)) {
+            plan.not_selected.push_back(i);
+            continue;
+        }
         if (not_transferred.contains(i))
             continue;
         const auto& placement = placements[i];

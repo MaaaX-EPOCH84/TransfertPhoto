@@ -49,6 +49,7 @@ struct TransferPlan {
     std::vector<FileOperation> operations; // dans l'ordre des chemins de la source
     DuplicatePlan duplicates;              // le ménage, fait avant le transfert
     std::vector<std::size_t> skipped_for_date; // « ne pas transférer » devant une date
+    std::vector<std::size_t> not_selected;     // laissées sur la source par la sélection
 
     std::uint64_t bytes_to_write = 0;
     std::optional<std::uint64_t> free_space; // de la destination, si on la connaît
@@ -61,12 +62,17 @@ struct TransferPlan {
 
 // Rassemble tout ce qu'il faut pour lancer, sans rien écrire. destination_date
 // sert à présélectionner la copie gardée parmi les doublons de la destination.
+// selected, au rang de la source, dit ce qui est transféré (vide : tout) ; une
+// photo désélectionnée reste sur la source avec ses accompagnants, et sa date
+// ne se demande pas. Les doublons donnés doivent déjà ne porter que sur la
+// sélection (restrict_to_selection).
 [[nodiscard]] TransferPlan plan_transfer(const Inventory& source, const Dating& source_dating,
                                          const std::vector<DateVerdict>& verdicts, const DateAnswers& date_answers,
                                          const Inventory& destination, const DuplicateSearch& duplicates,
                                          const DuplicateAnswers& duplicate_answers, const TransferOptions& options,
                                          const DestinationDate& destination_date,
-                                         std::optional<std::uint64_t> free_space);
+                                         std::optional<std::uint64_t> free_space,
+                                         const std::vector<bool>& selected = {});
 
 // L'espace libre du volume où se trouve path, ou de son plus proche parent qui
 // existe (la destination n'existe pas toujours encore).
