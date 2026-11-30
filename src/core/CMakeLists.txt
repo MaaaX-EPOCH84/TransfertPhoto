@@ -46,6 +46,8 @@ add_library(transfertphoto_core STATIC
     safe_copy.hpp
     session.cpp
     session.hpp
+    settings.cpp
+    settings.hpp
     source.hpp
     source_io.cpp
     source_io.hpp

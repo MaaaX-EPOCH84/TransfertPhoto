@@ -48,6 +48,7 @@ add_executable(transfertphoto_tests
     photo_date_test.cpp
     safe_copy_test.cpp
     session_test.cpp
+    settings_test.cpp
     source_io_test.cpp
     test_files.hpp
     transfer_end_to_end_test.cpp
