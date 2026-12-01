@@ -27,6 +27,21 @@ bool TransferPlan::ready() const noexcept
     return pending_dates.empty() && pending_duplicates.empty() && enough_space();
 }
 
+PlannedDeletions planned_deletions(const TransferPlan& plan, TransferMode mode)
+{
+    PlannedDeletions count;
+    const auto add = [&count](Side side) { (side == Side::source ? count.source : count.destination) += 1; };
+    for (const auto& deletion : plan.duplicates.deletions)
+        add(deletion.doomed.side);
+    for (const auto& deletion : plan.duplicates.companion_deletions)
+        add(deletion.doomed.carrier.side);
+    // En déplacement, la source part une fois sa copie relue.
+    if (mode == TransferMode::move)
+        for (const auto& operation : plan.operations)
+            count.source += 1 + operation.companion_names.size();
+    return count;
+}
+
 TransferPlan plan_transfer(const Inventory& source, const Dating& source_dating,
                            const std::vector<DateVerdict>& verdicts, const DateAnswers& date_answers,
                            const Inventory& destination, const DuplicateSearch& duplicates,

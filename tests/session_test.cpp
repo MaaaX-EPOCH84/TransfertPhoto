@@ -188,6 +188,52 @@ TEST_CASE("la selection se donne d'un coup, comme la grille la tient")
     CHECK(plan.not_selected.size() == 2);
 }
 
+TEST_CASE("le plan dit ce qui sera supprime de chaque cote")
+{
+    Fixture f;
+    // Quatre copies identiques déjà dans la bibliothèque : le ménage y en
+    // supprime plus qu'à la source, et un côté pris pour l'autre se voit.
+    write_file(f.library_root.path() / "2022" / "A.JPG", photo("2022:05:01 10:00:00"));
+    write_file(f.library_root.path() / "vrac" / "B.JPG", photo("2022:05:01 10:00:00"));
+    write_file(f.library_root.path() / "vrac" / "C.JPG", photo("2022:05:01 10:00:00"));
+    write_file(f.library_root.path() / "vrac" / "D.JPG", photo("2022:05:01 10:00:00"));
+    // Les deux copies de la source portent le même .xmp.
+    write_file(f.card_root.path() / "DCIM" / "IMG_0003.xmp", "<y/>");
+    write_file(f.card_root.path() / "COPIE" / "IMG_0003.xmp", "<y/>");
+    TransferSession session(f.analysis());
+    session.date_answers().all = ImplausibleDateChoice::to_sort;
+    session.duplicate_answers().all_within_source = WithinSourceChoice::transfer_one;
+    session.duplicate_answers().all_within_destination = WithinDestinationChoice::leave;
+
+    // En copie, rien ne se supprime.
+    auto plan = session.plan();
+    REQUIRE(plan.ready());
+    auto deletions = planned_deletions(plan, TransferMode::copy);
+    CHECK(deletions.source == 0);
+    CHECK(deletions.destination == 0);
+
+    // En déplacement, chaque photo transférée et ses accompagnants partent
+    // de la source : IMG_0001 et son .xmp, IMG_0002, une IMG_0003 et son
+    // .xmp ; l'autre copie reste.
+    session.options().mode = TransferMode::move;
+    plan = session.plan();
+    REQUIRE(plan.ready());
+    deletions = planned_deletions(plan, TransferMode::move);
+    CHECK(deletions.source == 5);
+    CHECK(deletions.destination == 0);
+
+    // Le ménage s'y ajoute : l'autre copie de la source et son .xmp, jumeau
+    // de celui qui part, et trois des quatre copies de la bibliothèque.
+    session.duplicate_answers().all_within_source = WithinSourceChoice::transfer_one_delete_others;
+    session.duplicate_answers().all_within_destination = WithinDestinationChoice::keep_one;
+    plan = session.plan();
+    REQUIRE(plan.ready());
+    deletions = planned_deletions(plan, TransferMode::move);
+    CHECK(deletions.source == 7);
+    CHECK(deletions.destination == 3);
+    CHECK(plan.duplicates.companion_deletions.size() == 1);
+}
+
 TEST_CASE("le transfert d'une session ecrit son journal")
 {
     Fixture f;

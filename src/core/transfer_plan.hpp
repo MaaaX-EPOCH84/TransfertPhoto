@@ -60,6 +60,16 @@ struct TransferPlan {
     [[nodiscard]] bool enough_space() const noexcept;
 };
 
+// Ce que le transfert supprimera de chaque côté, accompagnants compris : en
+// déplacement, chaque photo transférée et ses accompagnants ; et le ménage
+// des doublons. La fenêtre en tire la double confirmation d'un volume sans
+// corbeille.
+struct PlannedDeletions {
+    std::size_t source = 0;
+    std::size_t destination = 0;
+};
+[[nodiscard]] PlannedDeletions planned_deletions(const TransferPlan& plan, TransferMode mode);
+
 // Rassemble tout ce qu'il faut pour lancer, sans rien écrire. destination_date
 // sert à présélectionner la copie gardée parmi les doublons de la destination.
 // selected, au rang de la source, dit ce qui est transféré (vide : tout) ; une

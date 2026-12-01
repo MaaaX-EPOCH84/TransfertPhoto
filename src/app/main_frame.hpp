@@ -75,6 +75,8 @@ private:
     // transfert qui suivra.
     std::unique_ptr<DirectorySource> source_;
     std::unique_ptr<DirectorySource> destination_;
+    std::filesystem::path source_root_;
+    std::filesystem::path destination_root_;
     std::unique_ptr<TransferSession> session_;
     // Après la session, qu'il lit : détruit avant elle.
     std::unique_ptr<ThumbnailLoader> thumbnails_;

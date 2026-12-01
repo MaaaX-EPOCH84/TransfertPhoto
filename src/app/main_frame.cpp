@@ -2,6 +2,7 @@
 
 #include "labels.hpp"
 #include "photo_viewer.hpp"
+#include "recap_dialog.hpp"
 #include "text.hpp"
 
 #include "core/local_date_time.hpp"
@@ -262,6 +263,8 @@ void MainFrame::on_analyse(wxCommandEvent&)
     session_.reset();
     source_ = std::make_unique<DirectorySource>(source_path);
     destination_ = std::make_unique<DirectorySource>(destination_path);
+    source_root_ = source_path;
+    destination_root_ = destination_path;
     summary_->SetLabel({});
     selection_->SetLabel({});
     set_running(true);
@@ -526,6 +529,18 @@ void MainFrame::on_transfer(wxCommandEvent&)
         }
     }
     phase_->SetLabel(fr("Toutes les questions ont une réponse."));
+
+    // L'essai à blanc, puis Lancer.
+    const auto plan = session_->plan();
+    const auto launch = show_recap(this, *session_, plan, source_root_, destination_root_);
+    if (!launch) {
+        phase_->SetLabel(fr("Transfert pas lancé : Transférer… y revient."));
+        return;
+    }
+    phase_->SetLabel(launch->permanent_deletion_confirmed
+                         ? fr("Lancement confirmé, suppression définitive comprise ; le transfert lui-même est le "
+                              "point suivant (6.8).")
+                         : fr("Lancement confirmé ; le transfert lui-même est le point suivant (6.8)."));
 }
 
 void MainFrame::open_viewer(std::size_t index)
