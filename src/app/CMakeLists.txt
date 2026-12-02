@@ -10,6 +10,8 @@ add_executable(TransfertPhoto WIN32 MACOSX_BUNDLE
     question_dialogs.hpp
     recap_dialog.cpp
     recap_dialog.hpp
+    result_dialog.cpp
+    result_dialog.hpp
     text.hpp
     thumbnail_grid.cpp
     thumbnail_grid.hpp

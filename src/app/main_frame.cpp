@@ -3,9 +3,12 @@
 #include "labels.hpp"
 #include "photo_viewer.hpp"
 #include "recap_dialog.hpp"
+#include "result_dialog.hpp"
 #include "text.hpp"
 
 #include "core/local_date_time.hpp"
+#include "core/deleter.hpp"
+#include "core/journal.hpp"
 #include "core/media_format.hpp"
 #include "core/version.hpp"
 
@@ -230,9 +233,13 @@ void MainFrame::set_running(bool running)
     copy_->Enable(!running);
     move_->Enable(!running);
     sort_by_date_->Enable(!running);
-    select_all_->Enable(!running && session_);
-    select_none_->Enable(!running && session_);
-    transfer_->Enable(!running && session_);
+    // Après un transfert, l'analyse ne dit plus ce qu'il y a sur le disque :
+    // il faut la refaire avant un autre.
+    const bool choosing = !running && session_ && !transferred_;
+    select_all_->Enable(choosing);
+    select_none_->Enable(choosing);
+    transfer_->Enable(choosing);
+    grid_->Enable(!running && !transferred_);
     if (running)
         verify_->Disable();
     else
@@ -267,6 +274,7 @@ void MainFrame::on_analyse(wxCommandEvent&)
     destination_root_ = destination_path;
     summary_->SetLabel({});
     selection_->SetLabel({});
+    transferred_ = false;
     set_running(true);
 
     worker_ = std::jthread([this, destination_path, started = now()](std::stop_token stop) {
@@ -537,10 +545,73 @@ void MainFrame::on_transfer(wxCommandEvent&)
         phase_->SetLabel(fr("Transfert pas lancé : Transférer… y revient."));
         return;
     }
-    phase_->SetLabel(launch->permanent_deletion_confirmed
-                         ? fr("Lancement confirmé, suppression définitive comprise ; le transfert lui-même est le "
-                              "point suivant (6.8).")
-                         : fr("Lancement confirmé ; le transfert lui-même est le point suivant (6.8)."));
+    start_transfer(plan, *launch);
+}
+
+void MainFrame::start_transfer(const TransferPlan& plan, const Launch& launch)
+{
+    sync_options();
+    // Le transfert passe avant les vignettes.
+    if (thumbnails_)
+        thumbnails_->pause(true);
+    set_running(true);
+    grid_->Enable(false);
+    phase_->SetLabel(fr("Transfert en cours…"));
+    gauge_->SetValue(0);
+
+    auto shared_plan = std::make_shared<const TransferPlan>(plan);
+    worker_ = std::jthread([this, shared_plan, confirmed = launch.permanent_deletion_confirmed,
+                            source_name = utf8(source_picker_->GetValue()), started = now()](std::stop_token stop) {
+        SystemDeleter deleter;
+        auto last = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+        auto run = carry_out(*session_, *shared_plan, *source_, *destination_, destination_root_, source_name, started,
+                             journal_directory(), deleter, confirmed, stop, [&](const TransferProgress& progress) {
+                                 // Une dizaine de mises à jour par seconde, et toujours la dernière.
+                                 const auto time = std::chrono::steady_clock::now();
+                                 if (progress.files_done < progress.files_total
+                                     && time - last < std::chrono::milliseconds(100))
+                                     return;
+                                 last = time;
+                                 CallAfter([this, progress] { show_transfer_progress(progress); });
+                             });
+        auto result = std::make_shared<TransferRun>(std::move(run));
+        CallAfter([this, shared_plan, result] { show_transfer_result(*shared_plan, *result); });
+    });
+}
+
+void MainFrame::show_transfer_progress(const TransferProgress& progress)
+{
+    if (!worker_.joinable())
+        return;
+    wxString text;
+    text << fr("Transfert : ") << progress.files_done << fr(" fichiers sur ") << progress.files_total << fr(" · ")
+         << human_bytes(progress.bytes_done) << fr(" sur ") << human_bytes(progress.bytes_total);
+    phase_->SetLabel(text);
+    if (progress.bytes_total > 0)
+        gauge_->SetValue(static_cast<int>(
+            std::min(1000.0, 1000.0 * static_cast<double>(progress.bytes_done) / progress.bytes_total)));
+}
+
+void MainFrame::show_transfer_result(const TransferPlan& plan, const TransferRun& run)
+{
+    if (worker_.joinable())
+        worker_.join();
+    transferred_ = true;
+    set_running(false);
+    if (thumbnails_)
+        thumbnails_->pause(false);
+    switch (run.report.outcome) {
+    case ScanOutcome::completed:
+        phase_->SetLabel(fr("Transfert terminé. Pour un autre, Analyser de nouveau."));
+        break;
+    case ScanOutcome::interrupted:
+        phase_->SetLabel(fr("Transfert arrêté. Pour le finir, Analyser de nouveau."));
+        break;
+    case ScanOutcome::source_unavailable:
+        phase_->SetLabel(fr("Transfert interrompu : la source ou la destination a disparu."));
+        break;
+    }
+    show_result(this, *session_, plan, run, destination_root_);
 }
 
 void MainFrame::open_viewer(std::size_t index)

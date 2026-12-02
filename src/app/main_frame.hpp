@@ -4,6 +4,7 @@
 #include "core/session.hpp"
 #include "core/settings.hpp"
 #include "question_dialogs.hpp"
+#include "recap_dialog.hpp"
 #include "thumbnail_grid.hpp"
 #include "thumbnails.hpp"
 
@@ -45,6 +46,9 @@ private:
     void on_transfer(wxCommandEvent& event);
     [[nodiscard]] FileView file_view(FileRef file);
     void sync_options();
+    void start_transfer(const TransferPlan& plan, const Launch& launch);
+    void show_transfer_progress(const TransferProgress& progress);
+    void show_transfer_result(const TransferPlan& plan, const TransferRun& run);
     void choose_folder(wxTextCtrl* field, const wxString& title);
 
     [[nodiscard]] Settings settings() const;
@@ -77,6 +81,8 @@ private:
     std::unique_ptr<DirectorySource> destination_;
     std::filesystem::path source_root_;
     std::filesystem::path destination_root_;
+    // Le transfert de cette analyse est fait : il faut la refaire.
+    bool transferred_ = false;
     std::unique_ptr<TransferSession> session_;
     // Après la session, qu'il lit : détruit avant elle.
     std::unique_ptr<ThumbnailLoader> thumbnails_;
