@@ -68,6 +68,10 @@ jobs:
             echo "::error::l'exécutable dépend du zlib du système au lieu du sien"
             exit 1
           fi
+          if readelf -d build/bin/TransfertPhoto | grep NEEDED | grep -qE 'libwebp|libsharpyuv'; then
+            echo "::error::l'exécutable dépend d'une libwebp du système au lieu de la sienne"
+            exit 1
+          fi
           echo "Tests (Exiv2 et zlib compris) :"
           readelf -d build/tests/transfertphoto_tests | grep NEEDED
           glibc=$(objdump -T build/bin/TransfertPhoto | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
@@ -95,6 +99,10 @@ jobs:
           otool -L build/bin/TransfertPhoto.app/Contents/MacOS/TransfertPhoto
           if otool -L build/bin/TransfertPhoto.app/Contents/MacOS/TransfertPhoto | grep -q 'libz\.'; then
             echo "::error::l'exécutable dépend du zlib du système au lieu du sien"
+            exit 1
+          fi
+          if otool -L build/bin/TransfertPhoto.app/Contents/MacOS/TransfertPhoto | grep -qE 'libwebp|libsharpyuv'; then
+            echo "::error::l'exécutable dépend d'une libwebp du système au lieu de la sienne"
             exit 1
           fi
           echo "Tests (Exiv2 et zlib compris) :"

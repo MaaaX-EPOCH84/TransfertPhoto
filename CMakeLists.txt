@@ -23,6 +23,7 @@ target_compile_options(transfertphoto_warnings INTERFACE
 include(cmake/zlib.cmake)
 include(cmake/exiv2.cmake)
 include(cmake/xxhash.cmake)
+include(cmake/webp.cmake)
 
 add_subdirectory(src/core)
 

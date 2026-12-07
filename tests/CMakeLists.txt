@@ -59,12 +59,17 @@ add_executable(transfertphoto_tests
     trash_test.cpp
     version_test.cpp
     video_date_test.cpp
-    video_samples.hpp)
+    video_samples.hpp
+    webp_image_test.cpp)
 target_link_libraries(transfertphoto_tests PRIVATE
     transfertphoto::core
     transfertphoto::exiv2
     transfertphoto_warnings
-    Catch2::Catch2WithMain)
+    Catch2::Catch2WithMain
+    # Pour fabriquer les WebP des essais : l'encodeur, et libwebpmux pour les
+    # animations et le bloc EXIF.
+    transfertphoto::webp
+    libwebpmux)
 target_compile_definitions(transfertphoto_tests
     PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}")
 

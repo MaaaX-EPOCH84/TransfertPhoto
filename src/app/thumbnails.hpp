@@ -23,7 +23,8 @@ inline constexpr int thumbnail_side = 160;
 // Tourne ou retourne une image selon son orientation EXIF (1 à 8).
 [[nodiscard]] wxImage oriented(const wxImage& image, unsigned orientation);
 
-// Les formats que wxWidgets décode lui-même : JPEG, PNG, GIF et TIFF.
+// Les photos qui se décodent ici : JPEG, PNG, GIF et TIFF par wxWidgets,
+// WebP par libwebp.
 [[nodiscard]] bool is_decodable_still(MediaFormat format) noexcept;
 
 // Une photo d'un de ces formats lue et décodée en entier, la transparence
@@ -44,8 +45,8 @@ inline constexpr int thumbnail_side = 160;
 // La vignette d'une photo, en JPEG, tournée et réduite : la vignette
 // intégrée quand elle existe (pour un RAW, son plus petit aperçu d'au moins
 // 120 pixels), sinon la photo décodée à taille réduite. Vide pour un RAW
-// sans aperçu, qui n'est pas développé, pour un format que wxWidgets ne
-// décode pas (en attendant la suite d'E7), ou si rien ne se lit.
+// sans aperçu, qui n'est pas développé, pour un format qui ne se
+// décode pas ici (en attendant la suite d'E7), ou si rien ne se lit.
 // Gardées compressées, des milliers de vignettes tiennent en mémoire.
 [[nodiscard]] std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item);
 

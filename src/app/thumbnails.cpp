@@ -2,11 +2,14 @@
 
 #include "core/media_format.hpp"
 #include "core/preview.hpp"
+#include "core/webp_image.hpp"
 
 #include <wx/log.h>
 #include <wx/mstream.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <span>
 
 #if defined(_WIN32)
@@ -62,6 +65,21 @@ wxImage decode(std::span<const std::uint8_t> bytes, wxBitmapType type, int max_s
     if (!image.LoadFile(stream, type))
         return {};
     return image;
+}
+
+// wxWidgets 3.2 ne lit pas le WebP : libwebp le décode, réduit d'emblée,
+// transparence déjà posée sur du blanc.
+wxImage decode_webp_image(std::span<const std::uint8_t> bytes, int max_side)
+{
+    auto decoded = decode_webp(bytes, static_cast<unsigned>(std::max(0, max_side)));
+    if (decoded.empty())
+        return {};
+    // wxImage prend possession d'un bloc alloué par malloc().
+    auto* data = static_cast<unsigned char*>(std::malloc(decoded.pixels.size()));
+    if (data == nullptr)
+        return {};
+    std::memcpy(data, decoded.pixels.data(), decoded.pixels.size());
+    return wxImage(static_cast<int>(decoded.width), static_cast<int>(decoded.height), data);
 }
 
 // Ni la vignette, gardée en JPEG, ni la vue en grand ne gardent la
@@ -174,13 +192,12 @@ wxImage oriented(const wxImage& image, unsigned orientation)
 
 bool is_decodable_still(MediaFormat format) noexcept
 {
-    return bitmap_type(format) != wxBITMAP_TYPE_INVALID;
+    return format == MediaFormat::webp || bitmap_type(format) != wxBITMAP_TYPE_INVALID;
 }
 
 wxImage load_still(Source& source, const MediaItem& item, unsigned orientation, int max_side)
 {
-    const auto type = bitmap_type(item.format);
-    if (type == wxBITMAP_TYPE_INVALID)
+    if (!is_decodable_still(item.format))
         return {};
     const auto& entry = item.entry;
     std::vector<std::uint8_t> whole(static_cast<std::size_t>(entry.size));
@@ -188,7 +205,8 @@ wxImage load_still(Source& source, const MediaItem& item, unsigned orientation, 
     const auto read = source.read_range(entry.relative_path, 0, std::as_writable_bytes(std::span(whole)), error);
     if (error || read != whole.size())
         return {};
-    auto image = decode(whole, type, max_side);
+    auto image = item.format == MediaFormat::webp ? decode_webp_image(whole, max_side)
+                                                  : decode(whole, bitmap_type(item.format), max_side);
     if (!image.IsOk())
         return {};
     flatten(image);
