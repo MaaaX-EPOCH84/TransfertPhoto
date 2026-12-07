@@ -32,10 +32,20 @@ inline constexpr int thumbnail_side = 160;
 // elle ne se lit pas.
 [[nodiscard]] wxImage load_still(Source& source, const MediaItem& item, unsigned orientation, int max_side);
 
+// Les photos qui se montrent en grand : celles que wxWidgets décode, et les
+// RAW par leur aperçu intégré.
+[[nodiscard]] bool has_large_view(MediaFormat format) noexcept;
+
+// Une photo pour la vue en grand, tournée et réduite pour tenir dans
+// max_side : décodée en entier, ou pour un RAW son plus grand aperçu JPEG
+// intégré. Une image vide si rien ne se lit, ou si le RAW n'a pas d'aperçu.
+[[nodiscard]] wxImage load_large_view(Source& source, const MediaItem& item, int max_side);
+
 // La vignette d'une photo, en JPEG, tournée et réduite : la vignette
-// intégrée à l'EXIF quand elle existe, sinon la photo décodée à taille
-// réduite. Vide pour un format que wxWidgets ne décode pas (en attendant la
-// suite d'E7) ou si rien ne se lit.
+// intégrée quand elle existe (pour un RAW, son plus petit aperçu d'au moins
+// 120 pixels), sinon la photo décodée à taille réduite. Vide pour un RAW
+// sans aperçu, qui n'est pas développé, pour un format que wxWidgets ne
+// décode pas (en attendant la suite d'E7), ou si rien ne se lit.
 // Gardées compressées, des milliers de vignettes tiennent en mémoire.
 [[nodiscard]] std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item);
 

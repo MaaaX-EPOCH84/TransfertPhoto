@@ -3,6 +3,7 @@
 #include "core/source.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <string_view>
 #include <system_error>
 #include <vector>
@@ -20,9 +21,13 @@ struct PhotoPreview {
     std::error_code source_error;
 };
 
+// Pour demander le plus grand aperçu intégré, celui de la vue en grand.
+inline constexpr unsigned largest_preview = std::numeric_limits<unsigned>::max();
+
 // La plus petite vignette JPEG intégrée dont le grand côté atteint
 // min_side, à défaut la plus grande ; et l'orientation de la photo. Lit par
-// Exiv2 au travers de la source ; ne lève jamais.
+// Exiv2 au travers de la source ; ne lève jamais. Vaut pour les RAW : leurs
+// aperçus sont rangés comme le capteur, l'orientation s'y applique aussi.
 [[nodiscard]] PhotoPreview read_embedded_preview(Source& source, std::string_view relative_path, std::uint64_t size,
                                                  unsigned min_side = 120);
 

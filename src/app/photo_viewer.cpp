@@ -4,7 +4,6 @@
 #include "thumbnails.hpp"
 
 #include "core/media_format.hpp"
-#include "core/preview.hpp"
 
 #include <wx/button.h>
 #include <wx/dcbuffer.h>
@@ -49,19 +48,17 @@ PhotoViewer::PhotoViewer(wxWindow* parent, Source& source, const MediaItem& item
     SetSize(area.width * 4 / 5, area.height * 4 / 5);
     CentreOnParent();
 
-    if (!is_decodable_still(item.format)) {
+    if (!has_large_view(item.format)) {
         message_ = fr("Pas encore d'aperçu en grand pour ce format.");
         return;
     }
+    raw_ = is_raw(item.format);
     message_ = fr("Chargement…");
     worker_ = std::jthread([this, &source, item, max_side](std::stop_token stop) {
         // Le compteur de références d'une wxImage n'est pas fait pour deux
         // fils : seuls ses pixels passent, et l'image se refait de l'autre côté.
         auto pixels = std::make_shared<Pixels>();
-        // L'orientation se lit avec la vignette intégrée, par Exiv2.
-        const auto orientation =
-            read_embedded_preview(source, item.entry.relative_path, item.entry.size).orientation;
-        if (const auto image = load_still(source, item, orientation, max_side); image.IsOk()) {
+        if (const auto image = load_large_view(source, item, max_side); image.IsOk()) {
             pixels->width = image.GetWidth();
             pixels->height = image.GetHeight();
             const auto* rgb = image.GetData();
@@ -83,7 +80,8 @@ PhotoViewer::~PhotoViewer()
 void PhotoViewer::show(const Pixels& pixels)
 {
     if (pixels.rgb.empty()) {
-        message_ = fr("Cette photo n'a pas pu être lue.");
+        // Un RAW n'est montré que par son aperçu ; il n'est pas développé.
+        message_ = raw_ ? fr("Ce RAW ne porte pas d'aperçu lisible.") : fr("Cette photo n'a pas pu être lue.");
     } else {
         image_.Create(pixels.width, pixels.height, false);
         std::copy(pixels.rgb.begin(), pixels.rgb.end(), image_.GetData());

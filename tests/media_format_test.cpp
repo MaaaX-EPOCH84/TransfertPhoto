@@ -13,6 +13,7 @@
 // Noms de tests sans accents : voir version_test.cpp.
 
 using transfertphoto::format_from_extension;
+using transfertphoto::is_raw;
 using transfertphoto::kind_of;
 using transfertphoto::media_extensions;
 using transfertphoto::MediaFormat;
@@ -55,6 +56,17 @@ TEST_CASE("la table porte exactement les extensions decidees")
         const auto& expected = kind_of(entry.format) == MediaKind::photo ? photos : videos;
         INFO(entry.extension);
         CHECK(expected.contains(entry.extension));
+    }
+}
+
+TEST_CASE("les RAW sont les huit formats decides, tous des photos")
+{
+    const std::set<std::string_view> raws{"dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2"};
+    for (const auto& entry : media_extensions()) {
+        INFO(entry.extension);
+        CHECK(is_raw(entry.format) == raws.contains(entry.extension));
+        if (is_raw(entry.format))
+            CHECK(kind_of(entry.format) == MediaKind::photo);
     }
 }
 

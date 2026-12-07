@@ -87,23 +87,6 @@ std::string key_of(std::string_view folder, std::string_view name)
     return key;
 }
 
-bool is_raw(MediaFormat format) noexcept
-{
-    switch (format) {
-    case MediaFormat::dng:
-    case MediaFormat::cr2:
-    case MediaFormat::cr3:
-    case MediaFormat::nef:
-    case MediaFormat::arw:
-    case MediaFormat::raf:
-    case MediaFormat::orf:
-    case MediaFormat::rw2:
-        return true;
-    default:
-        return false;
-    }
-}
-
 // Rang d'un candidat pour un genre d'accompagnant, le plus petit l'emportant ;
 // rien si ce candidat ne peut pas le porter.
 std::optional<int> rank(CompanionKind kind, MediaFormat owner) noexcept

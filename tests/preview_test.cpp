@@ -2,6 +2,7 @@
 
 #include "exif_samples.hpp"
 #include "memory_source.hpp"
+#include "raw_samples.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -11,6 +12,7 @@
 // Noms de tests sans accents : voir version_test.cpp.
 
 using namespace test_support;
+using transfertphoto::largest_preview;
 using transfertphoto::PhotoPreview;
 using transfertphoto::read_embedded_preview;
 
@@ -115,4 +117,115 @@ TEST_CASE("un GIF n'a ni vignette ni orientation, sans erreur")
     CHECK(preview.jpeg.empty());
     CHECK(preview.orientation == 1);
     CHECK_FALSE(preview.source_error);
+}
+
+// RAW fabriqués : la structure et les aperçus, aucune donnée de capteur.
+
+TEST_CASE("un DNG rend son apercu JPEG par bandes et son orientation")
+{
+    const auto large = jpeg_sized(1024, 768);
+    const auto photo = dng_with_preview(large, 1024, 768, 6);
+    for (const unsigned min_side : {120U, largest_preview}) {
+        INFO(min_side);
+        const auto preview = read(photo, min_side);
+        CHECK(preview.jpeg == large);
+        CHECK(preview.width == 1024);
+        CHECK(preview.height == 768);
+        CHECK(preview.orientation == 6);
+    }
+}
+
+TEST_CASE("un CR2 rend sa vignette pour la grille, son grand apercu pour la vue en grand")
+{
+    const auto large = jpeg_sized(1620, 1080);
+    const auto photo = cr2_with_previews(large, 1620, 1080, sample_thumbnail(), 8);
+    const auto small = read(photo);
+    CHECK(small.jpeg == sample_thumbnail());
+    CHECK(small.orientation == 8);
+    const auto big = read(photo, largest_preview);
+    CHECK(big.jpeg == large);
+    CHECK(big.width == 1620);
+    CHECK(big.orientation == 8);
+}
+
+TEST_CASE("un RAW a sous-IFD rend ses deux apercus selon la taille demandee")
+{
+    const auto large = jpeg_sized(1600, 1200);
+    const auto photo = tiff_raw_with_previews(large, sample_thumbnail(), 3);
+    CHECK(read(photo).jpeg == sample_thumbnail());
+    CHECK(read(photo, 161).jpeg == large);
+    CHECK(read(photo, largest_preview).jpeg == large);
+    CHECK(read(photo).orientation == 3);
+}
+
+TEST_CASE("un RW2 rend l'apercu de sa balise PreviewImage")
+{
+    const auto large = jpeg_sized(1920, 1440);
+    const auto preview = read(rw2_with_preview(large), largest_preview);
+    CHECK(preview.jpeg == large);
+    CHECK(preview.width == 1920);
+}
+
+TEST_CASE("un RAF rend la vignette et le JPEG embarques, et l'orientation qu'il porte")
+{
+    // Le JPEG embarqué porte l'EXIF de la photo, et sa vignette.
+    const auto embedded =
+        jpeg_sized_with_tiff(1920, 1280, tiff_with_thumbnail("2023:12:25 18:04:00", sample_thumbnail(), 6));
+    const auto photo = raf_with_preview(embedded);
+    const auto small = read(photo);
+    CHECK(small.jpeg == sample_thumbnail());
+    CHECK(small.orientation == 6);
+    const auto big = read(photo, largest_preview);
+    CHECK(big.jpeg == embedded);
+    CHECK(big.width == 1920);
+    CHECK(big.orientation == 6);
+}
+
+TEST_CASE("un CR3 rend THMB pour la grille et PRVW pour la vue en grand")
+{
+    const auto large = jpeg_sized(1620, 1080);
+    const auto photo = cr3_with_previews(large, 1620, 1080, sample_thumbnail(), 160, 120, 6);
+    const auto small = read(photo);
+    CHECK(small.jpeg == sample_thumbnail());
+    CHECK(small.orientation == 6);
+    const auto big = read(photo, largest_preview);
+    CHECK(big.jpeg == large);
+    CHECK(big.width == 1620);
+    CHECK(big.height == 1080);
+}
+
+TEST_CASE("un RAW sans apercu n'en rend pas, sans erreur")
+{
+    TiffBuilder tiff;
+    const std::vector<std::uint8_t> sensor(16, 0x10);
+    const auto sensor_at = tiff.block(sensor);
+    const auto ifd0 = tiff.ifd({long_entry(tag_image_width, 4), long_entry(tag_image_length, 4),
+                                short_entry(tag_compression, 1), long_entry(tag_strip_offsets, sensor_at),
+                                long_entry(tag_strip_byte_counts, 16)});
+    const auto preview = read(tiff.finish(ifd0), largest_preview);
+    CHECK(preview.jpeg.empty());
+    CHECK_FALSE(preview.source_error);
+}
+
+TEST_CASE("un apercu qui n'est pas un JPEG est ecarte au profit du suivant")
+{
+    // Le grand aperçu désigné est un TIFF qu'Exiv2 sait mesurer : ce n'est
+    // pas un JPEG, la vignette sert.
+    TiffBuilder not_jpeg;
+    const auto ifd = not_jpeg.ifd({long_entry(tag_image_width, 1600), long_entry(tag_image_length, 1200)});
+    const auto photo = tiff_raw_with_previews(not_jpeg.finish(ifd), sample_thumbnail());
+    CHECK(read(photo, largest_preview).jpeg == sample_thumbnail());
+}
+
+TEST_CASE("un RAW tronque ne rend pas d'apercu et ne fait rien tomber")
+{
+    const auto large = jpeg_sized(1620, 1080);
+    for (auto photo : {cr2_with_previews(large, 1620, 1080, sample_thumbnail()),
+                       cr3_with_previews(large, 1620, 1080, sample_thumbnail(), 160, 120),
+                       raf_with_preview(large), dng_with_preview(large, 1620, 1080)}) {
+        // Coupé au milieu de l'aperçu : les décalages pointent au-delà de la fin.
+        photo.resize(photo.size() - large.size() / 2);
+        const auto preview = read(photo, largest_preview);
+        CHECK((preview.jpeg.empty() || preview.jpeg != large));
+    }
 }

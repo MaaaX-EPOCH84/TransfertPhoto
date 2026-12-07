@@ -136,6 +136,18 @@ wxImage fitted(const wxImage& image)
                        wxIMAGE_QUALITY_HIGH);
 }
 
+// Réduit l'image pour qu'elle tienne dans max_side, sans l'agrandir.
+void shrink(wxImage& image, int max_side)
+{
+    const int width = image.GetWidth();
+    const int height = image.GetHeight();
+    if (max_side > 0 && std::max(width, height) > max_side) {
+        const double scale = static_cast<double>(max_side) / std::max(width, height);
+        image.Rescale(std::max(1, static_cast<int>(width * scale)), std::max(1, static_cast<int>(height * scale)),
+                      wxIMAGE_QUALITY_HIGH);
+    }
+}
+
 } // namespace
 
 wxImage oriented(const wxImage& image, unsigned orientation)
@@ -186,19 +198,40 @@ wxImage load_still(Source& source, const MediaItem& item, unsigned orientation, 
 
     // La réduction du décodeur s'est faite avant de tourner : elle a pu
     // laisser l'image un peu plus grande que demandé.
-    const int width = image.GetWidth();
-    const int height = image.GetHeight();
-    if (max_side > 0 && std::max(width, height) > max_side) {
-        const double scale = static_cast<double>(max_side) / std::max(width, height);
-        image.Rescale(std::max(1, static_cast<int>(width * scale)), std::max(1, static_cast<int>(height * scale)),
-                      wxIMAGE_QUALITY_HIGH);
-    }
+    shrink(image, max_side);
     return image;
+}
+
+bool has_large_view(MediaFormat format) noexcept
+{
+    return is_decodable_still(format) || is_raw(format);
+}
+
+wxImage load_large_view(Source& source, const MediaItem& item, int max_side)
+{
+    const auto& entry = item.entry;
+    if (is_raw(item.format)) {
+        const auto preview = read_embedded_preview(source, entry.relative_path, entry.size, largest_preview);
+        if (preview.jpeg.empty())
+            return {};
+        auto image = decode(preview.jpeg, wxBITMAP_TYPE_JPEG, max_side);
+        if (!image.IsOk())
+            return {};
+        image = oriented(image, preview.orientation);
+        shrink(image, max_side);
+        return image;
+    }
+    if (!is_decodable_still(item.format))
+        return {};
+    // L'orientation se lit avec la vignette intégrée, par Exiv2.
+    const auto orientation = read_embedded_preview(source, entry.relative_path, entry.size).orientation;
+    return load_still(source, item, orientation, max_side);
 }
 
 std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item)
 {
-    if (!is_decodable_still(item.format))
+    const bool raw = is_raw(item.format);
+    if (!raw && !is_decodable_still(item.format))
         return {};
     const auto& entry = item.entry;
     const auto preview = read_embedded_preview(source, entry.relative_path, entry.size);
@@ -206,10 +239,15 @@ std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item)
     if (!preview.jpeg.empty()) {
         if (preview.orientation == 1 && std::max(preview.width, preview.height) <= thumbnail_side)
             return preview.jpeg;
-        const auto image = decode(preview.jpeg, wxBITMAP_TYPE_JPEG);
+        // Le plus petit aperçu d'un RAW peut être grand (celui d'un RAF) :
+        // décodé d'emblée réduit.
+        const auto image = decode(preview.jpeg, wxBITMAP_TYPE_JPEG, 2 * thumbnail_side);
         if (image.IsOk())
             return encode(fitted(oriented(image, preview.orientation)));
     }
+    // Un RAW sans aperçu ne se développe pas : il garde l'aperçu neutre.
+    if (raw)
+        return {};
 
     // Pas de vignette intégrée : la photo elle-même, décodée à taille réduite.
     const auto image = load_still(source, item, preview.orientation, 2 * thumbnail_side);

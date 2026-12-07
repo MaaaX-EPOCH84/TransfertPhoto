@@ -47,6 +47,10 @@ struct MediaExtension {
 
 [[nodiscard]] MediaKind kind_of(MediaFormat format) noexcept;
 
+// Les RAW de la liste : DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2. Ils ne se
+// montrent que par l'aperçu JPEG qu'ils portent, sans développement.
+[[nodiscard]] bool is_raw(MediaFormat format) noexcept;
+
 // Format annoncé par l'extension du dernier élément d'un chemin relatif de
 // source (UTF-8, séparateur « / »), sans tenir compte de la casse. Rien si
 // l'extension n'est pas dans la liste. Ce n'est qu'une présomption : la

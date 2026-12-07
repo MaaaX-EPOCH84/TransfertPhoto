@@ -47,6 +47,7 @@ add_executable(transfertphoto_tests
     name_date_test.cpp
     photo_date_test.cpp
     preview_test.cpp
+    raw_samples.hpp
     safe_copy_test.cpp
     session_test.cpp
     settings_test.cpp

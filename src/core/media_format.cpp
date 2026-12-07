@@ -102,6 +102,23 @@ MediaKind kind_of(MediaFormat format) noexcept
     return MediaKind::photo;
 }
 
+bool is_raw(MediaFormat format) noexcept
+{
+    switch (format) {
+    case MediaFormat::dng:
+    case MediaFormat::cr2:
+    case MediaFormat::cr3:
+    case MediaFormat::nef:
+    case MediaFormat::arw:
+    case MediaFormat::raf:
+    case MediaFormat::orf:
+    case MediaFormat::rw2:
+        return true;
+    default:
+        return false;
+    }
+}
+
 std::optional<MediaFormat> format_from_extension(std::string_view relative_path) noexcept
 {
     const auto slash = relative_path.rfind('/');
