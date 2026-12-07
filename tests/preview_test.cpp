@@ -84,3 +84,35 @@ TEST_CASE("un EXIF abime ne donne pas de vignette et ne fait rien tomber")
     CHECK(read(jpeg_with_tiff(tiff)).jpeg.empty());
     CHECK(read(tiff).jpeg.empty());
 }
+
+TEST_CASE("un TIFF rend sa vignette integree et son orientation")
+{
+    const auto photo = tiff_with_thumbnail("2023:12:25 18:04:00", sample_thumbnail(), 6);
+    const auto preview = read(photo);
+    CHECK(preview.jpeg == sample_thumbnail());
+    CHECK(preview.orientation == 6);
+    CHECK_FALSE(preview.source_error);
+}
+
+TEST_CASE("un PNG rend l'orientation de son bloc eXIf")
+{
+    for (unsigned orientation = 1; orientation <= 8; ++orientation) {
+        INFO(orientation);
+        const auto photo = png_with_tiff(tiff_with_thumbnail("2023:12:25 18:04:00", sample_thumbnail(), orientation));
+        CHECK(read(photo).orientation == orientation);
+    }
+}
+
+TEST_CASE("un GIF n'a ni vignette ni orientation, sans erreur")
+{
+    // Un GIF d'un pixel : en-tête, écran logique, palette de deux couleurs,
+    // image, données LZW minimales, fin.
+    const std::vector<std::uint8_t> gif{'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, 0x80, 0, 0,
+                                        0, 0, 0, 0xFF, 0xFF, 0xFF,
+                                        0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0,
+                                        2, 2, 0x44, 0x01, 0, 0x3B};
+    const auto preview = read(gif);
+    CHECK(preview.jpeg.empty());
+    CHECK(preview.orientation == 1);
+    CHECK_FALSE(preview.source_error);
+}

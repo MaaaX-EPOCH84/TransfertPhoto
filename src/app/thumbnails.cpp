@@ -29,21 +29,88 @@
 namespace transfertphoto::app {
 namespace {
 
-wxImage decode(const std::vector<std::uint8_t>& jpeg, int max_side = 0)
+wxBitmapType bitmap_type(MediaFormat format) noexcept
 {
-    wxMemoryInputStream stream(jpeg.data(), jpeg.size());
+    switch (format) {
+    case MediaFormat::jpeg:
+        return wxBITMAP_TYPE_JPEG;
+    case MediaFormat::png:
+        return wxBITMAP_TYPE_PNG;
+    case MediaFormat::gif:
+        return wxBITMAP_TYPE_GIF;
+    case MediaFormat::tiff:
+        return wxBITMAP_TYPE_TIFF;
+    default:
+        return wxBITMAP_TYPE_INVALID;
+    }
+}
+
+// Seul le décodeur JPEG réduit d'emblée, par 2, 4 ou 8, sans tout décoder à
+// pleine taille ; les autres décodent tout et wxWidgets réduit ensuite. D'un
+// GIF animé ou d'un TIFF à plusieurs pages, la première image.
+wxImage decode(std::span<const std::uint8_t> bytes, wxBitmapType type, int max_side = 0)
+{
+    wxMemoryInputStream stream(bytes.data(), bytes.size());
     wxImage image;
     if (max_side > 0) {
-        // Le décodeur JPEG réduit d'emblée, sans tout décoder à pleine taille.
         image.SetOption(wxIMAGE_OPTION_MAX_WIDTH, max_side);
         image.SetOption(wxIMAGE_OPTION_MAX_HEIGHT, max_side);
     }
-    // Un fichier qui n'est pas un JPEG se signale dans la grille, pas par
+    // Un fichier qui ne se décode pas se signale dans la grille, pas par
     // une boîte d'erreur : le journal de wxWidgets se tait, pour ce fil seul.
     const wxLogNull quiet;
-    if (!image.LoadFile(stream, wxBITMAP_TYPE_JPEG))
+    if (!image.LoadFile(stream, type))
         return {};
     return image;
+}
+
+// Ni la vignette, gardée en JPEG, ni la vue en grand ne gardent la
+// transparence d'un PNG, d'un GIF ou d'un TIFF : elle se pose sur du blanc,
+// sans quoi les pixels transparents montreraient la couleur cachée dessous.
+void flatten(wxImage& image)
+{
+    if (image.HasMask() && !image.HasAlpha())
+        image.InitAlpha();
+    if (!image.HasAlpha())
+        return;
+    unsigned char* rgb = image.GetData();
+    const unsigned char* alpha = image.GetAlpha();
+    const auto count = static_cast<std::size_t>(image.GetWidth()) * static_cast<std::size_t>(image.GetHeight());
+    for (std::size_t pixel = 0; pixel < count; ++pixel) {
+        const unsigned opacity = alpha[pixel];
+        for (std::size_t channel = 0; channel < 3; ++channel) {
+            auto& value = rgb[pixel * 3 + channel];
+            value = static_cast<unsigned char>((value * opacity + 255u * (255u - opacity) + 127u) / 255u);
+        }
+    }
+    image.ClearAlpha();
+}
+
+// wxWidgets lit un TIFF par TIFFReadRGBAImageOriented(), à qui il demande
+// l'image « en haut à gauche » : libtiff redresse alors les orientations 2 à
+// 4, mais de 5 à 8 n'applique que leur retournement, sans la transposition
+// (setorientation() de tif_getimage.c). Je défais ce retournement pour
+// appliquer l'orientation entière, une seule fois. Rend l'orientation qui
+// reste à appliquer.
+unsigned undo_libtiff_orientation(wxImage& image, unsigned orientation)
+{
+    switch (orientation) {
+    case 2:
+    case 3:
+    case 4:
+        return 1;
+    case 6:
+        image = image.Mirror(true);
+        return orientation;
+    case 7:
+        image = image.Rotate180();
+        return orientation;
+    case 8:
+        image = image.Mirror(false);
+        return orientation;
+    default:
+        return orientation;
+    }
 }
 
 std::vector<std::uint8_t> encode(const wxImage& image)
@@ -93,9 +160,45 @@ wxImage oriented(const wxImage& image, unsigned orientation)
     }
 }
 
+bool is_decodable_still(MediaFormat format) noexcept
+{
+    return bitmap_type(format) != wxBITMAP_TYPE_INVALID;
+}
+
+wxImage load_still(Source& source, const MediaItem& item, unsigned orientation, int max_side)
+{
+    const auto type = bitmap_type(item.format);
+    if (type == wxBITMAP_TYPE_INVALID)
+        return {};
+    const auto& entry = item.entry;
+    std::vector<std::uint8_t> whole(static_cast<std::size_t>(entry.size));
+    std::error_code error;
+    const auto read = source.read_range(entry.relative_path, 0, std::as_writable_bytes(std::span(whole)), error);
+    if (error || read != whole.size())
+        return {};
+    auto image = decode(whole, type, max_side);
+    if (!image.IsOk())
+        return {};
+    flatten(image);
+    if (item.format == MediaFormat::tiff)
+        orientation = undo_libtiff_orientation(image, orientation);
+    image = oriented(image, orientation);
+
+    // La réduction du décodeur s'est faite avant de tourner : elle a pu
+    // laisser l'image un peu plus grande que demandé.
+    const int width = image.GetWidth();
+    const int height = image.GetHeight();
+    if (max_side > 0 && std::max(width, height) > max_side) {
+        const double scale = static_cast<double>(max_side) / std::max(width, height);
+        image.Rescale(std::max(1, static_cast<int>(width * scale)), std::max(1, static_cast<int>(height * scale)),
+                      wxIMAGE_QUALITY_HIGH);
+    }
+    return image;
+}
+
 std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item)
 {
-    if (item.format != MediaFormat::jpeg)
+    if (!is_decodable_still(item.format))
         return {};
     const auto& entry = item.entry;
     const auto preview = read_embedded_preview(source, entry.relative_path, entry.size);
@@ -103,21 +206,16 @@ std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item)
     if (!preview.jpeg.empty()) {
         if (preview.orientation == 1 && std::max(preview.width, preview.height) <= thumbnail_side)
             return preview.jpeg;
-        const auto image = decode(preview.jpeg);
+        const auto image = decode(preview.jpeg, wxBITMAP_TYPE_JPEG);
         if (image.IsOk())
             return encode(fitted(oriented(image, preview.orientation)));
     }
 
     // Pas de vignette intégrée : la photo elle-même, décodée à taille réduite.
-    std::vector<std::uint8_t> whole(static_cast<std::size_t>(entry.size));
-    std::error_code error;
-    const auto read = source.read_range(entry.relative_path, 0, std::as_writable_bytes(std::span(whole)), error);
-    if (error || read != whole.size())
-        return {};
-    const auto image = decode(whole, 2 * thumbnail_side);
+    const auto image = load_still(source, item, preview.orientation, 2 * thumbnail_side);
     if (!image.IsOk())
         return {};
-    return encode(fitted(oriented(image, preview.orientation)));
+    return encode(fitted(image));
 }
 
 void lower_current_thread_priority() noexcept

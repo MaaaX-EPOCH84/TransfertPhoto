@@ -15,9 +15,9 @@ class wxPaintEvent;
 
 namespace transfertphoto::app {
 
-// Une photo en grand. Le JPEG est décodé en entier dans un fil à part, réduit
+// Une photo en grand. Elle est décodée en entier dans un fil à part, réduite
 // à la taille de l'écran, et la fenêtre ne se fige pas en attendant. Les
-// autres formats n'ont pas encore d'aperçu (étape 7).
+// formats que wxWidgets ne décode pas n'ont pas encore d'aperçu (étape 7).
 class PhotoViewer final : public wxDialog {
 public:
     PhotoViewer(wxWindow* parent, Source& source, const MediaItem& item, const wxString& caption);

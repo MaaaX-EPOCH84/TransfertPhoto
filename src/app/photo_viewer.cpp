@@ -9,57 +9,15 @@
 #include <wx/button.h>
 #include <wx/dcbuffer.h>
 #include <wx/display.h>
-#include <wx/log.h>
-#include <wx/mstream.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 
 #include <algorithm>
 #include <memory>
-#include <span>
-#include <string>
-#include <system_error>
 #include <vector>
 
 namespace transfertphoto::app {
-namespace {
-
-// La photo entière, tournée selon son orientation et réduite pour tenir dans
-// max_side. Une image vide si elle ne se lit pas.
-wxImage load_photo(Source& source, const std::string& path, std::uint64_t size, int max_side)
-{
-    std::vector<std::uint8_t> whole(static_cast<std::size_t>(size));
-    std::error_code error;
-    const auto read = source.read_range(path, 0, std::as_writable_bytes(std::span(whole)), error);
-    if (error || read != whole.size())
-        return {};
-
-    wxMemoryInputStream stream(whole.data(), whole.size());
-    wxImage image;
-    // Le décodeur réduit d'emblée par 2, 4 ou 8 tant que l'écran reste couvert.
-    image.SetOption(wxIMAGE_OPTION_MAX_WIDTH, max_side);
-    image.SetOption(wxIMAGE_OPTION_MAX_HEIGHT, max_side);
-    // L'échec se dit dans la fenêtre, pas par une boîte d'erreur.
-    const wxLogNull quiet;
-    if (!image.LoadFile(stream, wxBITMAP_TYPE_JPEG))
-        return {};
-
-    // L'orientation se lit avec la vignette intégrée, par Exiv2.
-    const auto preview = read_embedded_preview(source, path, size);
-    image = oriented(image, preview.orientation);
-
-    const int width = image.GetWidth();
-    const int height = image.GetHeight();
-    if (std::max(width, height) > max_side) {
-        const double scale = static_cast<double>(max_side) / std::max(width, height);
-        image.Rescale(std::max(1, static_cast<int>(width * scale)), std::max(1, static_cast<int>(height * scale)),
-                      wxIMAGE_QUALITY_HIGH);
-    }
-    return image;
-}
-
-} // namespace
 
 PhotoViewer::PhotoViewer(wxWindow* parent, Source& source, const MediaItem& item, const wxString& caption)
     : wxDialog(parent, wxID_ANY, caption, wxDefaultPosition, wxDefaultSize,
@@ -91,17 +49,19 @@ PhotoViewer::PhotoViewer(wxWindow* parent, Source& source, const MediaItem& item
     SetSize(area.width * 4 / 5, area.height * 4 / 5);
     CentreOnParent();
 
-    if (item.format != MediaFormat::jpeg) {
+    if (!is_decodable_still(item.format)) {
         message_ = fr("Pas encore d'aperçu en grand pour ce format.");
         return;
     }
     message_ = fr("Chargement…");
-    worker_ = std::jthread([this, &source, path = item.entry.relative_path, size = item.entry.size,
-                            max_side](std::stop_token stop) {
+    worker_ = std::jthread([this, &source, item, max_side](std::stop_token stop) {
         // Le compteur de références d'une wxImage n'est pas fait pour deux
         // fils : seuls ses pixels passent, et l'image se refait de l'autre côté.
         auto pixels = std::make_shared<Pixels>();
-        if (const auto image = load_photo(source, path, size, max_side); image.IsOk()) {
+        // L'orientation se lit avec la vignette intégrée, par Exiv2.
+        const auto orientation =
+            read_embedded_preview(source, item.entry.relative_path, item.entry.size).orientation;
+        if (const auto image = load_still(source, item, orientation, max_side); image.IsOk()) {
             pixels->width = image.GetWidth();
             pixels->height = image.GetHeight();
             const auto* rgb = image.GetData();
