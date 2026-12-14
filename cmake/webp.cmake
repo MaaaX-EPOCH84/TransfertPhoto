@@ -24,6 +24,18 @@ set(WEBP_USE_THREAD OFF CACHE BOOL "" FORCE)
 # Ne sert qu'à faire trouver aux outils des bibliothèques statiques.
 set(WEBP_LINK_STATIC OFF CACHE BOOL "" FORCE)
 
+# En binaire universel macOS, chaque essai SIMD de libwebp échoue sur une
+# des deux architectures (SSE sur arm64, NEON sur x86_64). libwebp ajoute
+# alors -mno-sse2 et consorts à toute sa compilation, ce qui casse la tranche
+# x86_64 (math.h exige SSE2 pour _Float16). Ces essais-là sont donnés pour
+# ratés d'avance : rien n'est ajouté, et libwebp se compile en C pur pour les
+# deux architectures, sans ses fichiers SIMD.
+if(APPLE AND CMAKE_OSX_ARCHITECTURES MATCHES ";")
+    foreach(flag IN ITEMS -mno-avx2 -mno-sse4.1 -mno-sse2)
+        set(FLAG_${flag} "" CACHE INTERNAL "")
+    endforeach()
+endif()
+
 FetchContent_Declare(webp
     URL https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
     URL_HASH SHA256=e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
