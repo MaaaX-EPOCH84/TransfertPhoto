@@ -2,6 +2,7 @@
 
 #include "core/media_format.hpp"
 #include "core/preview.hpp"
+#include "core/video_frame.hpp"
 #include "core/webp_image.hpp"
 
 #include <wx/log.h>
@@ -67,11 +68,9 @@ wxImage decode(std::span<const std::uint8_t> bytes, wxBitmapType type, int max_s
     return image;
 }
 
-// wxWidgets 3.2 ne lit pas le WebP : libwebp le décode, réduit d'emblée,
-// transparence déjà posée sur du blanc.
-wxImage decode_webp_image(std::span<const std::uint8_t> bytes, int max_side)
+// Une image décodée par le cœur, en wxImage.
+wxImage to_wx_image(const RgbImage& decoded)
 {
-    auto decoded = decode_webp(bytes, static_cast<unsigned>(std::max(0, max_side)));
     if (decoded.empty())
         return {};
     // wxImage prend possession d'un bloc alloué par malloc().
@@ -80,6 +79,42 @@ wxImage decode_webp_image(std::span<const std::uint8_t> bytes, int max_side)
         return {};
     std::memcpy(data, decoded.pixels.data(), decoded.pixels.size());
     return wxImage(static_cast<int>(decoded.width), static_cast<int>(decoded.height), data);
+}
+
+// wxWidgets 3.2 ne lit pas le WebP : libwebp le décode, réduit d'emblée,
+// transparence déjà posée sur du blanc.
+wxImage decode_webp_image(std::span<const std::uint8_t> bytes, int max_side)
+{
+    return to_wx_image(decode_webp(bytes, static_cast<unsigned>(std::max(0, max_side))));
+}
+
+// L'image d'aperçu d'une vidéo, déjà redressée et réduite par le cœur.
+wxImage load_video_frame(Source& source, const MediaItem& item, int max_side)
+{
+    return to_wx_image(read_video_frame(source, item.entry.relative_path, item.entry.size,
+                                        static_cast<unsigned>(std::max(0, max_side))));
+}
+
+// Le .thm qui accompagne la vidéo, quand il y en a un : un petit JPEG que
+// l'appareil a fait lui-même, et qui coûte moins qu'une image à décoder.
+wxImage load_thm(Source& source, const MediaItem& item)
+{
+    // Au-delà, ce n'est pas un aperçu.
+    constexpr std::uint64_t max_thm_size = 4 * 1024 * 1024;
+    for (const auto& companion : item.companions) {
+        if (companion.kind != CompanionKind::thm || companion.entry.size == 0 ||
+            companion.entry.size > max_thm_size)
+            continue;
+        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(companion.entry.size));
+        std::error_code error;
+        const auto read = source.read_range(companion.entry.relative_path, 0,
+                                            std::as_writable_bytes(std::span(bytes)), error);
+        if (error || read != bytes.size())
+            continue;
+        if (auto image = decode(bytes, wxBITMAP_TYPE_JPEG, 2 * thumbnail_side); image.IsOk())
+            return image;
+    }
+    return {};
 }
 
 // Ni la vignette, gardée en JPEG, ni la vue en grand ne gardent la
@@ -222,12 +257,16 @@ wxImage load_still(Source& source, const MediaItem& item, unsigned orientation, 
 
 bool has_large_view(MediaFormat format) noexcept
 {
-    return is_decodable_still(format) || is_raw(format);
+    return is_decodable_still(format) || is_raw(format) || kind_of(format) == MediaKind::video;
 }
 
 wxImage load_large_view(Source& source, const MediaItem& item, int max_side)
 {
     const auto& entry = item.entry;
+    // D'une vidéo, la même image que sa vignette, en grand ; pas le .thm,
+    // trop petit.
+    if (kind_of(item.format) == MediaKind::video)
+        return load_video_frame(source, item, max_side);
     if (is_raw(item.format)) {
         const auto preview = read_embedded_preview(source, entry.relative_path, entry.size, largest_preview);
         if (preview.jpeg.empty())
@@ -248,6 +287,15 @@ wxImage load_large_view(Source& source, const MediaItem& item, int max_side)
 
 std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item)
 {
+    if (kind_of(item.format) == MediaKind::video) {
+        // Le .thm d'abord, s'il se lit ; sinon une image de la vidéo.
+        auto image = load_thm(source, item);
+        if (!image.IsOk())
+            image = load_video_frame(source, item, 2 * thumbnail_side);
+        if (!image.IsOk())
+            return {};
+        return encode(fitted(image));
+    }
     const bool raw = is_raw(item.format);
     if (!raw && !is_decodable_still(item.format))
         return {};

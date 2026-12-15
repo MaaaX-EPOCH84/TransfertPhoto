@@ -44,6 +44,8 @@ add_library(transfertphoto_core STATIC
     photo_date.hpp
     preview.cpp
     preview.hpp
+    rgb_image.cpp
+    rgb_image.hpp
     safe_copy.cpp
     safe_copy.hpp
     session.cpp
@@ -63,6 +65,8 @@ add_library(transfertphoto_core STATIC
     version.hpp
     video_date.cpp
     video_date.hpp
+    video_frame.cpp
+    video_frame.hpp
     webp_image.cpp
     webp_image.hpp)
 add_library(transfertphoto::core ALIAS transfertphoto_core)
@@ -74,7 +78,7 @@ target_compile_definitions(transfertphoto_core
 # Exiv2 en PUBLIC : source_io.hpp expose ses types.
 target_link_libraries(transfertphoto_core
     PUBLIC transfertphoto::exiv2
-    PRIVATE transfertphoto::xxhash transfertphoto::webp transfertphoto_warnings)
+    PRIVATE transfertphoto::xxhash transfertphoto::webp transfertphoto::ffmpeg transfertphoto_warnings)
 
 # La corbeille : Foundation sous macOS (un fichier Objective-C++), le shell
 # et COM sous Windows ; sous Linux, rien à lier.

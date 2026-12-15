@@ -1,20 +1,11 @@
 #pragma once
 
+#include "core/rgb_image.hpp"
+
 #include <cstdint>
 #include <span>
-#include <vector>
 
 namespace transfertphoto {
-
-// Une image décodée, trois octets par pixel (rouge, vert, bleu), ligne après
-// ligne, sans transparence.
-struct RgbImage {
-    unsigned width = 0;
-    unsigned height = 0;
-    std::vector<std::uint8_t> pixels; // vide si rien ne s'est décodé
-
-    [[nodiscard]] bool empty() const noexcept { return pixels.empty(); }
-};
 
 // Une photo WebP décodée, la transparence posée sur du blanc, réduite pour
 // que son grand côté tienne dans max_side (0 : taille réelle), jamais

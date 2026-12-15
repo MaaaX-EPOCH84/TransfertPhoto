@@ -4,6 +4,8 @@
 #include "text.hpp"
 #include "thumbnails.hpp"
 
+#include "core/media_format.hpp"
+
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/dcmemory.h>
@@ -134,6 +136,15 @@ wxString date_folder(const LocalDateTime& date)
     return fr(text);
 }
 
+// « photo » ou « vidéo » : les deux sont féminins, le reste de la phrase
+// ne change pas.
+wxString media_noun(const TransferSession& session, FileRef file)
+{
+    const auto& analysis = session.analysis();
+    const auto& item = (file.side == Side::source ? analysis.source : analysis.destination).media.at(file.index);
+    return kind_of(item.format) == MediaKind::video ? fr("vidéo") : fr("photo");
+}
+
 } // namespace
 
 bool ask_duplicate(wxWindow* parent, TransferSession& session, const PendingQuestion& question, const FileViewer& view,
@@ -170,7 +181,7 @@ bool ask_duplicate(wxWindow* parent, TransferSession& session, const PendingQues
     case DuplicateSituation::between:
         title = fr("Doublon entre la source et la destination");
         if (in_source == 1)
-            header = fr("Cette photo est déjà dans la destination.");
+            header = fr("Cette ") + media_noun(session, shown.front()) + fr(" est déjà dans la destination.");
         else
             header << fr("Ces ") << in_source << fr(" copies identiques de la source sont déjà dans la destination.");
         for (const auto choice : between)
@@ -179,7 +190,8 @@ bool ask_duplicate(wxWindow* parent, TransferSession& session, const PendingQues
         break;
     case DuplicateSituation::within_source:
         title = fr("Doublon dans la source");
-        header << fr("La source contient ") << shown.size() << fr(" copies identiques de cette photo.");
+        header << fr("La source contient ") << shown.size() << fr(" copies identiques de cette ")
+               << media_noun(session, shown.front()) << ".";
         pick_label = fr("Transférer celle-ci");
         for (const auto choice : within_source)
             labels.Add(choice_text(choice, mode));
@@ -189,7 +201,8 @@ bool ask_duplicate(wxWindow* parent, TransferSession& session, const PendingQues
         break;
     case DuplicateSituation::within_destination:
         title = fr("Doublon dans la destination");
-        header << fr("La destination contient ") << shown.size() << fr(" copies identiques de cette photo.");
+        header << fr("La destination contient ") << shown.size() << fr(" copies identiques de cette ")
+               << media_noun(session, shown.front()) << ".";
         pick_label = fr("Garder celle-ci");
         for (const auto choice : within_destination)
             labels.Add(choice_text(choice));
@@ -338,7 +351,8 @@ bool ask_date(wxWindow* parent, TransferSession& session, std::size_t media_inde
 
     auto* facts = new wxBoxSizer(wxVERTICAL);
     auto* heading = new wxStaticText(&dialog, wxID_ANY,
-                                     fr("La date de cette photo est invraisemblable : ") + implausible_text(verdict.reasons)
+                                     fr("La date de cette ") + media_noun(session, {Side::source, media_index})
+                                         + fr(" est invraisemblable : ") + implausible_text(verdict.reasons)
                                          + ".");
     heading->SetFont(heading->GetFont().Bold());
     facts->Add(heading, 0, wxBOTTOM, 8);

@@ -49,6 +49,7 @@ add_executable(transfertphoto_tests
     photo_date_test.cpp
     preview_test.cpp
     raw_samples.hpp
+    rgb_image_test.cpp
     safe_copy_test.cpp
     session_test.cpp
     settings_test.cpp
@@ -60,6 +61,7 @@ add_executable(transfertphoto_tests
     trash_test.cpp
     version_test.cpp
     video_date_test.cpp
+    video_frame_test.cpp
     video_samples.hpp
     webp_image_test.cpp)
 target_link_libraries(transfertphoto_tests PRIVATE
@@ -71,12 +73,12 @@ target_link_libraries(transfertphoto_tests PRIVATE
     # animations et le bloc EXIF.
     transfertphoto::webp
     libwebpmux
-    # Pour l'instant, seuls les tests décodent de la vidéo.
+    # ffmpeg_test.cpp appelle FFmpeg directement.
     transfertphoto::ffmpeg)
 target_compile_definitions(transfertphoto_tests
     PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}"
             # Échantillons versionnés, trop gros ou trop particuliers pour
-            # être fabriqués pendant le test (vidéos H.264 et HEVC).
+            # être fabriqués pendant le test (vidéos).
             TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 # Un test CTest par cas Catch2 : un échec se lit par son nom dans la CI.

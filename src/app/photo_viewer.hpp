@@ -16,9 +16,10 @@ class wxPaintEvent;
 namespace transfertphoto::app {
 
 // Une photo en grand. Elle est décodée en entier dans un fil à part (un RAW,
-// par son plus grand aperçu intégré), réduite à la taille de l'écran, et la
-// fenêtre ne se fige pas en attendant. Les formats que wxWidgets ne décode
-// pas n'ont pas encore d'aperçu (étape 7).
+// par son plus grand aperçu intégré ; une vidéo, par l'image de sa
+// vignette), réduite à la taille de l'écran, et la fenêtre ne se fige pas
+// en attendant. Les formats qui ne se décodent pas encore ici n'ont pas
+// d'aperçu (étape 7).
 class PhotoViewer final : public wxDialog {
 public:
     PhotoViewer(wxWindow* parent, Source& source, const MediaItem& item, const wxString& caption);
@@ -39,6 +40,7 @@ private:
     wxBitmap shown_;  // à la taille du cadre, refaite quand il change
     wxString message_;
     bool raw_ = false;
+    bool video_ = false;
     std::jthread worker_;
 };
 

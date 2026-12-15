@@ -53,6 +53,7 @@ PhotoViewer::PhotoViewer(wxWindow* parent, Source& source, const MediaItem& item
         return;
     }
     raw_ = is_raw(item.format);
+    video_ = kind_of(item.format) == MediaKind::video;
     message_ = fr("Chargement…");
     worker_ = std::jthread([this, &source, item, max_side](std::stop_token stop) {
         // Le compteur de références d'une wxImage n'est pas fait pour deux
@@ -81,7 +82,9 @@ void PhotoViewer::show(const Pixels& pixels)
 {
     if (pixels.rgb.empty()) {
         // Un RAW n'est montré que par son aperçu ; il n'est pas développé.
-        message_ = raw_ ? fr("Ce RAW ne porte pas d'aperçu lisible.") : fr("Cette photo n'a pas pu être lue.");
+        message_ = raw_     ? fr("Ce RAW ne porte pas d'aperçu lisible.")
+                   : video_ ? fr("Aucune image de cette vidéo n'a pu être lue.")
+                            : fr("Cette photo n'a pas pu être lue.");
     } else {
         image_.Create(pixels.width, pixels.height, false);
         std::copy(pixels.rgb.begin(), pixels.rgb.end(), image_.GetData());
