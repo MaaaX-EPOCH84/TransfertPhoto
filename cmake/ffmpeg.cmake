@@ -18,6 +18,12 @@
 
 set(TRANSFERTPHOTO_FFMPEG_ROOT "${CMAKE_BINARY_DIR}/_ffmpeg" CACHE PATH
     "Dossier où FFmpeg est construit et gardé")
+# Un chemin relatif donné par -D sans type, CMake le rend absolu depuis le
+# dossier courant ; donné avec :PATH, il le garde relatif, et le script, qui
+# change de dossier, ne s'y retrouverait plus : je le prends alors depuis le
+# dossier de construction.
+cmake_path(ABSOLUTE_PATH TRANSFERTPHOTO_FFMPEG_ROOT BASE_DIRECTORY "${CMAKE_BINARY_DIR}"
+    NORMALIZE OUTPUT_VARIABLE transfertphoto_ffmpeg_root)
 
 set(transfertphoto_ffmpeg_version 9.1)
 set(transfertphoto_ffmpeg_sha256 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433)
@@ -80,7 +86,7 @@ string(SHA256 transfertphoto_ffmpeg_key
     "${transfertphoto_ffmpeg_version}|${transfertphoto_ffmpeg_sha256}|${transfertphoto_ffmpeg_options}|${transfertphoto_ffmpeg_system}|${transfertphoto_ffmpeg_archs}|${transfertphoto_ffmpeg_macos_target}|${transfertphoto_ffmpeg_script_text}")
 string(SUBSTRING "${transfertphoto_ffmpeg_key}" 0 12 transfertphoto_ffmpeg_key)
 set(transfertphoto_ffmpeg_dir
-    "${TRANSFERTPHOTO_FFMPEG_ROOT}/ffmpeg-${transfertphoto_ffmpeg_version}-${transfertphoto_ffmpeg_key}")
+    "${transfertphoto_ffmpeg_root}/ffmpeg-${transfertphoto_ffmpeg_version}-${transfertphoto_ffmpeg_key}")
 set(transfertphoto_ffmpeg_prefix "${transfertphoto_ffmpeg_dir}/install")
 # Écrit en dernier, une fois tout installé : une construction interrompue
 # n'est jamais prise pour finie.

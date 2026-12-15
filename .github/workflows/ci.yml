@@ -59,7 +59,8 @@ jobs:
 
       # FFmpeg construit est gardé d'une exécution à l'autre ; la clé suit
       # tout ce qui décide de sa construction (cmake/ffmpeg.cmake en tire
-      # aussi le nom du dossier, la clé n'est donc jamais trompeuse).
+      # aussi le nom du dossier, la clé n'est donc jamais trompeuse). Sans
+      # type, le chemin donné à CMake est pris depuis la racine du dépôt.
       - name: Reprendre FFmpeg déjà construit
         uses: actions/cache@v6
         with:
@@ -67,7 +68,7 @@ jobs:
           key: ffmpeg-${{ runner.os }}-${{ hashFiles('cmake/ffmpeg.cmake', 'cmake/ffmpeg_build.sh') }}
 
       - name: Configurer
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DTRANSFERTPHOTO_FFMPEG_ROOT:PATH=ffmpeg-cache
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DTRANSFERTPHOTO_FFMPEG_ROOT=ffmpeg-cache
 
       # Un nombre explicite : avec make, --parallel seul lance un nombre de
       # tâches illimité, qui épuise la mémoire de la machine.
