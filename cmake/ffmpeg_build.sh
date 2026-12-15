@@ -28,9 +28,11 @@ if command -v cygpath > /dev/null; then
 fi
 
 libs="libavformat libavcodec libswscale libavutil"
-# Bibliothèques statiques en .a, sauf sous Windows (libavcodec.lib).
-libsuf=.a
-[ "$system" = windows ] && libsuf=.lib
+# Bibliothèques statiques en libavcodec.a, sauf sous Windows : avcodec.lib.
+libpref=lib libsuf=.a
+if [ "$system" = windows ]; then
+    libpref= libsuf=.lib
+fi
 
 # Une passe : configure, make, make install, dans son propre dossier.
 build_one() {
@@ -108,5 +110,5 @@ windows)
 esac
 
 for lib in $libs; do
-    test -f "$prefix/lib/$lib$libsuf"
+    test -f "$prefix/lib/$libpref${lib#lib}$libsuf"
 done
