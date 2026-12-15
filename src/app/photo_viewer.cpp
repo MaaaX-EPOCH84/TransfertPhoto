@@ -49,7 +49,7 @@ PhotoViewer::PhotoViewer(wxWindow* parent, Source& source, const MediaItem& item
     CentreOnParent();
 
     if (!has_large_view(item.format)) {
-        message_ = fr("Pas encore d'aperçu en grand pour ce format.");
+        message_ = fr("Pas d'aperçu en grand pour ce format.");
         return;
     }
     raw_ = is_raw(item.format);

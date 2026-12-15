@@ -20,4 +20,9 @@ struct RgbImage {
 // laisse telle quelle.
 [[nodiscard]] RgbImage apply_orientation(const RgbImage& image, unsigned orientation);
 
+// L'image réduite pour que son grand côté tienne dans max_side (0 : telle
+// quelle), par moyenne des pixels que couvre chaque pixel d'arrivée ; jamais
+// agrandie.
+[[nodiscard]] RgbImage shrink_to_fit(RgbImage image, unsigned max_side);
+
 } // namespace transfertphoto

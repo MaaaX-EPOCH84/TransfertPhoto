@@ -19,6 +19,8 @@
 
 #include "core/video_frame.hpp"
 
+#include "colours.hpp"
+#include "failing_source.hpp"
 #include "memory_source.hpp"
 #include "test_files.hpp"
 
@@ -30,8 +32,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,14 +44,6 @@ using transfertphoto::RgbImage;
 
 namespace {
 
-std::vector<std::uint8_t> sample(const std::string& name)
-{
-    const auto path = std::filesystem::path(TEST_DATA_DIR) / name;
-    std::ifstream in(path, std::ios::binary);
-    REQUIRE(in);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
 RgbImage frame_of(const std::vector<std::uint8_t>& bytes, unsigned max_side = 0)
 {
     MemorySource source;
@@ -61,76 +53,8 @@ RgbImage frame_of(const std::vector<std::uint8_t>& bytes, unsigned max_side = 0)
 
 RgbImage frame_of(const std::string& name, unsigned max_side = 0)
 {
-    return frame_of(sample(name), max_side);
+    return frame_of(data_sample(name), max_side);
 }
-
-enum class Colour { red, green, blue, yellow, magenta, cyan, white, other };
-
-// La couleur d'un pixel, avec la marge qu'il faut à une image compressée.
-Colour colour_at(const RgbImage& image, unsigned x, unsigned y)
-{
-    REQUIRE(x < image.width);
-    REQUIRE(y < image.height);
-    const auto* p = image.pixels.data() + (std::size_t{y} * image.width + x) * 3;
-    const auto level = [](std::uint8_t value) { return value > 200 ? 1 : value < 60 ? 0 : -1; };
-    const int r = level(p[0]);
-    const int g = level(p[1]);
-    const int b = level(p[2]);
-    if (r < 0 || g < 0 || b < 0)
-        return Colour::other;
-    static constexpr Colour by_bits[8] = {Colour::other, Colour::blue,    Colour::green, Colour::cyan,
-                                          Colour::red,   Colour::magenta, Colour::yellow, Colour::white};
-    return by_bits[r * 4 + g * 2 + b];
-}
-
-Colour centre(const RgbImage& image)
-{
-    return colour_at(image, image.width / 2, image.height / 2);
-}
-
-// Les quatre coins, un peu en retrait : haut gauche, haut droit, bas
-// gauche, bas droit.
-std::vector<Colour> corners(const RgbImage& image)
-{
-    const unsigned right = image.width - 5;
-    const unsigned bottom = image.height - 5;
-    return {colour_at(image, 4, 4), colour_at(image, right, 4), colour_at(image, 4, bottom),
-            colour_at(image, right, bottom)};
-}
-
-// Une source qui lâche au-delà d'un certain octet : téléphone débranché,
-// carte arrachée.
-class FailingSource final : public transfertphoto::Source {
-public:
-    FailingSource(std::vector<std::uint8_t> bytes, std::uint64_t limit) : bytes_(std::move(bytes)), limit_(limit) {}
-
-    std::string display_name() const override { return "lâche"; }
-    bool is_available() const override { return true; }
-    transfertphoto::ScanResult scan(const std::function<void(const transfertphoto::SourceEntry&)>&,
-                                    std::stop_token) override
-    {
-        return {};
-    }
-    std::size_t read_range(std::string_view, std::uint64_t offset, std::span<std::byte> buffer,
-                           std::error_code& error) override
-    {
-        if (offset + buffer.size() > limit_) {
-            error = std::make_error_code(std::errc::io_error);
-            return 0;
-        }
-        error.clear();
-        if (offset >= bytes_.size())
-            return 0;
-        const auto count = std::min<std::size_t>(buffer.size(), bytes_.size() - static_cast<std::size_t>(offset));
-        std::copy_n(bytes_.begin() + static_cast<std::ptrdiff_t>(offset), count,
-                    reinterpret_cast<std::uint8_t*>(buffer.data()));
-        return count;
-    }
-
-private:
-    std::vector<std::uint8_t> bytes_;
-    std::uint64_t limit_;
-};
 
 } // namespace
 
@@ -216,7 +140,7 @@ TEST_CASE("read_video_frame rend une image vide pour un fichier abime", "[video_
     CHECK(frame_of(std::vector<std::uint8_t>{}).empty());
     CHECK(frame_of(std::vector<std::uint8_t>(4096, 0xA5)).empty());
 
-    const auto whole = sample("video_seconds.mp4");
+    const auto whole = data_sample("video_seconds.mp4");
     // Coupé dans son index (moov est en tête) : rien ne s'ouvre.
     CHECK(frame_of(std::vector<std::uint8_t>(whole.begin(), whole.begin() + 200)).empty());
 
@@ -234,7 +158,7 @@ TEST_CASE("read_video_frame rend une image vide pour un fichier abime", "[video_
 
 TEST_CASE("read_video_frame rend une image vide quand la source lache", "[video_frame]")
 {
-    const auto whole = sample("video_seconds.mp4");
+    const auto whole = data_sample("video_seconds.mp4");
     const auto mdat = std::search(whole.begin(), whole.end(), std::begin("mdat"), std::end("mdat") - 1);
     REQUIRE(mdat != whole.end());
 
@@ -260,7 +184,7 @@ TEST_CASE("read_video_frame rend une image vide quand la source lache", "[video_
 TEST_CASE("read_video_frame s'arrete sur demande", "[video_frame]")
 {
     MemorySource source;
-    source.contents["video"] = sample("video_seconds.mp4");
+    source.contents["video"] = data_sample("video_seconds.mp4");
     std::stop_source stop;
     stop.request_stop();
     CHECK(read_video_frame(source, "video", source.contents["video"].size(), 0, stop.get_token()).empty());
@@ -270,7 +194,7 @@ TEST_CASE("read_video_frame s'arrete sur demande", "[video_frame]")
 TEST_CASE("read_video_frame lit une video au nom accentue sur disque", "[video_frame]")
 {
     const TempDir dir;
-    const auto bytes = sample("video_seconds.mkv");
+    const auto bytes = data_sample("video_seconds.mkv");
     write_file(dir.path() / utf8_path("Été à Noël/clip_éà.mkv"),
                std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
     transfertphoto::DirectorySource source(dir.path());

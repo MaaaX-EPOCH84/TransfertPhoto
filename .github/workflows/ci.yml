@@ -95,11 +95,15 @@ jobs:
             echo "::error::l'exécutable dépend d'une libwebp du système au lieu de la sienne"
             exit 1
           fi
-          echo "Tests (Exiv2, zlib et FFmpeg compris) :"
+          echo "Tests (Exiv2, zlib, FFmpeg et libheif compris) :"
           readelf -d build/tests/transfertphoto_tests | grep NEEDED
           for binary in build/bin/TransfertPhoto build/tests/transfertphoto_tests; do
             if readelf -d "$binary" | grep NEEDED | grep -qE 'libav|libsw'; then
               echo "::error::$binary dépend d'un FFmpeg du système au lieu du sien"
+              exit 1
+            fi
+            if readelf -d "$binary" | grep NEEDED | grep -qE 'libheif|libde265|libx265'; then
+              echo "::error::$binary dépend d'une libheif du système au lieu de la sienne"
               exit 1
             fi
           done
@@ -116,11 +120,15 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           ldd build/bin/Release/TransfertPhoto.exe || true
-          echo "Tests (Exiv2, zlib et FFmpeg compris) :"
+          echo "Tests (Exiv2, zlib, FFmpeg et libheif compris) :"
           ldd build/tests/Release/transfertphoto_tests.exe || true
           for binary in build/bin/Release/TransfertPhoto.exe build/tests/Release/transfertphoto_tests.exe; do
             if ldd "$binary" | grep -qiE 'avcodec|avformat|avutil|swscale'; then
               echo "::error::$binary dépend d'une DLL de FFmpeg"
+              exit 1
+            fi
+            if ldd "$binary" | grep -qiE 'heif|de265'; then
+              echo "::error::$binary dépend d'une DLL de libheif"
               exit 1
             fi
           done
@@ -140,12 +148,16 @@ jobs:
             echo "::error::l'exécutable dépend d'une libwebp du système au lieu de la sienne"
             exit 1
           fi
-          echo "Tests (Exiv2, zlib et FFmpeg compris) :"
+          echo "Tests (Exiv2, zlib, FFmpeg et libheif compris) :"
           otool -L build/tests/transfertphoto_tests
           lipo -archs build/tests/transfertphoto_tests
           for binary in build/bin/TransfertPhoto.app/Contents/MacOS/TransfertPhoto build/tests/transfertphoto_tests; do
             if otool -L "$binary" | grep -qE 'libav|libsw'; then
               echo "::error::$binary dépend d'un FFmpeg du système au lieu du sien"
+              exit 1
+            fi
+            if otool -L "$binary" | grep -qE 'libheif|libde265|libx265'; then
+              echo "::error::$binary dépend d'une libheif du système au lieu de la sienne"
               exit 1
             fi
           done

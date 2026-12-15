@@ -26,6 +26,8 @@ add_library(transfertphoto_core STATIC
     entry_filter.hpp
     file_hash.cpp
     file_hash.hpp
+    heif_image.cpp
+    heif_image.hpp
     implausible_date.cpp
     implausible_date.hpp
     inventory.cpp
@@ -78,7 +80,8 @@ target_compile_definitions(transfertphoto_core
 # Exiv2 en PUBLIC : source_io.hpp expose ses types.
 target_link_libraries(transfertphoto_core
     PUBLIC transfertphoto::exiv2
-    PRIVATE transfertphoto::xxhash transfertphoto::webp transfertphoto::ffmpeg transfertphoto_warnings)
+    PRIVATE transfertphoto::xxhash transfertphoto::webp transfertphoto::heif transfertphoto::ffmpeg
+            transfertphoto_warnings)
 
 # La corbeille : Foundation sous macOS (un fichier Objective-C++), le shell
 # et COM sous Windows ; sous Linux, rien à lier.

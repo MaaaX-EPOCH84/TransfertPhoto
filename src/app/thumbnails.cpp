@@ -1,5 +1,6 @@
 #include "thumbnails.hpp"
 
+#include "core/heif_image.hpp"
 #include "core/media_format.hpp"
 #include "core/preview.hpp"
 #include "core/video_frame.hpp"
@@ -32,6 +33,10 @@
 
 namespace transfertphoto::app {
 namespace {
+
+// Une vignette intégrée plus petite ne fait pas une vignette nette : même
+// seuil que read_embedded_preview() pour les aperçus JPEG.
+constexpr unsigned min_embedded_side = 120;
 
 wxBitmapType bitmap_type(MediaFormat format) noexcept
 {
@@ -227,7 +232,7 @@ wxImage oriented(const wxImage& image, unsigned orientation)
 
 bool is_decodable_still(MediaFormat format) noexcept
 {
-    return format == MediaFormat::webp || bitmap_type(format) != wxBITMAP_TYPE_INVALID;
+    return format == MediaFormat::webp || format == MediaFormat::heif || bitmap_type(format) != wxBITMAP_TYPE_INVALID;
 }
 
 wxImage load_still(Source& source, const MediaItem& item, unsigned orientation, int max_side)
@@ -235,6 +240,11 @@ wxImage load_still(Source& source, const MediaItem& item, unsigned orientation, 
     if (!is_decodable_still(item.format))
         return {};
     const auto& entry = item.entry;
+    // libheif lit par la source, sans tout charger, et tourne l'image
+    // lui-même : l'orientation EXIF ne s'y ajoute pas.
+    if (item.format == MediaFormat::heif)
+        return to_wx_image(
+            decode_heif(source, entry.relative_path, entry.size, static_cast<unsigned>(std::max(0, max_side))));
     std::vector<std::uint8_t> whole(static_cast<std::size_t>(entry.size));
     std::error_code error;
     const auto read = source.read_range(entry.relative_path, 0, std::as_writable_bytes(std::span(whole)), error);
@@ -280,6 +290,8 @@ wxImage load_large_view(Source& source, const MediaItem& item, int max_side)
     }
     if (!is_decodable_still(item.format))
         return {};
+    if (item.format == MediaFormat::heif)
+        return load_still(source, item, 1, max_side);
     // L'orientation se lit avec la vignette intégrée, par Exiv2.
     const auto orientation = read_embedded_preview(source, entry.relative_path, entry.size).orientation;
     return load_still(source, item, orientation, max_side);
@@ -292,6 +304,16 @@ std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item)
         auto image = load_thm(source, item);
         if (!image.IsOk())
             image = load_video_frame(source, item, 2 * thumbnail_side);
+        if (!image.IsOk())
+            return {};
+        return encode(fitted(image));
+    }
+    if (item.format == MediaFormat::heif) {
+        // La vignette intégrée à l'image principale d'abord, si elle est
+        // assez grande ; sinon toute l'image, décodée puis réduite.
+        const auto& entry = item.entry;
+        const auto image =
+            to_wx_image(decode_heif(source, entry.relative_path, entry.size, 2 * thumbnail_side, min_embedded_side));
         if (!image.IsOk())
             return {};
         return encode(fitted(image));
