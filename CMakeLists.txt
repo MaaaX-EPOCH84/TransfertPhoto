@@ -24,6 +24,7 @@ include(cmake/zlib.cmake)
 include(cmake/exiv2.cmake)
 include(cmake/xxhash.cmake)
 include(cmake/webp.cmake)
+include(cmake/ffmpeg.cmake)
 
 add_subdirectory(src/core)
 

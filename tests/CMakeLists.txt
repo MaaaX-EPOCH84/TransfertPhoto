@@ -36,6 +36,7 @@ add_executable(transfertphoto_tests
     exif_samples.hpp
     exiv2_test.cpp
     fake_deleter.hpp
+    ffmpeg_test.cpp
     file_hash_test.cpp
     implausible_date_test.cpp
     inventory_test.cpp
@@ -69,9 +70,14 @@ target_link_libraries(transfertphoto_tests PRIVATE
     # Pour fabriquer les WebP des essais : l'encodeur, et libwebpmux pour les
     # animations et le bloc EXIF.
     transfertphoto::webp
-    libwebpmux)
+    libwebpmux
+    # Pour l'instant, seuls les tests décodent de la vidéo.
+    transfertphoto::ffmpeg)
 target_compile_definitions(transfertphoto_tests
-    PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}")
+    PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}"
+            # Échantillons versionnés, trop gros ou trop particuliers pour
+            # être fabriqués pendant le test (vidéos H.264 et HEVC).
+            TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 # Un test CTest par cas Catch2 : un échec se lit par son nom dans la CI.
 catch_discover_tests(transfertphoto_tests)
