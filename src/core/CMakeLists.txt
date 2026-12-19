@@ -69,6 +69,8 @@ add_library(transfertphoto_core STATIC
     video_date.hpp
     video_frame.cpp
     video_frame.hpp
+    visual_fingerprint.cpp
+    visual_fingerprint.hpp
     webp_image.cpp
     webp_image.hpp)
 add_library(transfertphoto::core ALIAS transfertphoto_core)

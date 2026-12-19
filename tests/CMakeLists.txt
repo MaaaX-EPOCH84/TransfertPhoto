@@ -66,6 +66,7 @@ add_executable(transfertphoto_tests
     video_date_test.cpp
     video_frame_test.cpp
     video_samples.hpp
+    visual_fingerprint_test.cpp
     webp_image_test.cpp)
 target_link_libraries(transfertphoto_tests PRIVATE
     transfertphoto::core
