@@ -1,5 +1,6 @@
 #include "thumbnail_grid.hpp"
 
+#include "text.hpp"
 #include "thumbnails.hpp"
 
 #include <wx/control.h>
@@ -9,6 +10,7 @@
 #include <wx/mstream.h>
 #include <wx/renderer.h>
 #include <wx/settings.h>
+#include <wx/utils.h>
 
 #include <algorithm>
 
@@ -23,6 +25,7 @@ constexpr std::size_t decoded_capacity = 400;
 // Les marques d'anomalie, lisibles sur fond clair comme sur fond sombre.
 const wxColour warning_colour(230, 126, 34);
 const wxColour duplicate_colour(52, 120, 200);
+const wxColour series_colour(142, 68, 173);
 
 wxColour blend(const wxColour& over, const wxColour& under, double alpha)
 {
@@ -45,6 +48,19 @@ ThumbnailGrid::ThumbnailGrid(wxWindow* parent)
     Bind(wxEVT_LEFT_DOWN, &ThumbnailGrid::on_left_down, this);
     Bind(wxEVT_LEFT_DCLICK, &ThumbnailGrid::on_double_click, this);
     Bind(wxEVT_MOTION, &ThumbnailGrid::on_motion, this);
+    // La molette fait défiler les cases sous une souris immobile : l'infobulle
+    // doit suivre la case qui est venue sous elle.
+    Bind(wxEVT_MOUSEWHEEL, [this](wxMouseEvent& event) {
+        update_hover_after_scroll();
+        event.Skip();
+    });
+    for (const auto type : {wxEVT_SCROLLWIN_TOP, wxEVT_SCROLLWIN_BOTTOM, wxEVT_SCROLLWIN_LINEUP,
+                            wxEVT_SCROLLWIN_LINEDOWN, wxEVT_SCROLLWIN_PAGEUP, wxEVT_SCROLLWIN_PAGEDOWN,
+                            wxEVT_SCROLLWIN_THUMBTRACK, wxEVT_SCROLLWIN_THUMBRELEASE})
+        Bind(type, [this](wxScrollWinEvent& event) {
+            update_hover_after_scroll();
+            event.Skip();
+        });
     Bind(wxEVT_KEY_DOWN, &ThumbnailGrid::on_key, this);
     // La case du clavier ne se montre que quand la grille a la main.
     Bind(wxEVT_SET_FOCUS, [this](wxFocusEvent& event) { Refresh(); event.Skip(); });
@@ -55,6 +71,7 @@ void ThumbnailGrid::set_items(std::vector<GridItem> items)
 {
     items_ = std::move(items);
     selected_.assign(items_.size(), true);
+    series_.clear();
     focus_ = 0;
     anchor_ = 0;
     hovered_.reset();
@@ -85,6 +102,33 @@ void ThumbnailGrid::select_all(bool selected)
     before_click_.reset();
     selected_.assign(items_.size(), selected);
     changed();
+}
+
+void ThumbnailGrid::set_selected(std::size_t index, bool selected)
+{
+    if (index >= items_.size() || selected_[index] == selected)
+        return;
+    before_click_.reset();
+    selected_[index] = selected;
+    changed();
+}
+
+void ThumbnailGrid::set_series(std::vector<SeriesMark> marks)
+{
+    series_ = std::move(marks);
+    // L'infobulle de la case survolée dit peut-être une série qui a changé.
+    if (hovered_) {
+        hovered_.reset();
+        UnsetToolTip();
+        update_hover(ScreenToClient(wxGetMousePosition()));
+    }
+    Refresh();
+}
+
+void ThumbnailGrid::show_item(std::size_t index)
+{
+    if (index < items_.size())
+        set_focus_item(index);
 }
 
 void ThumbnailGrid::changed()
@@ -230,7 +274,12 @@ void ThumbnailGrid::on_double_click(wxMouseEvent& event)
 void ThumbnailGrid::on_motion(wxMouseEvent& event)
 {
     event.Skip();
-    const auto index = hit(event.GetPosition());
+    update_hover(event.GetPosition());
+}
+
+void ThumbnailGrid::update_hover(const wxPoint& window_point)
+{
+    const auto index = GetClientRect().Contains(window_point) ? hit(window_point) : std::nullopt;
     if (index == hovered_)
         return;
     hovered_ = index;
@@ -242,7 +291,17 @@ void ThumbnailGrid::on_motion(wxMouseEvent& event)
     wxString tip = item.name + "\n" + item.date + " (" + item.origin + ")";
     if (!item.remarks.empty())
         tip += "\n" + item.remarks;
+    if (*index < series_.size() && series_[*index].number != 0) {
+        const auto& mark = series_[*index];
+        tip << "\n" << fr("Série ") << mark.number << fr(" : ") << mark.shots << fr(" prises de vue qui se suivent et se ressemblent");
+    }
     SetToolTip(tip);
+}
+
+void ThumbnailGrid::update_hover_after_scroll()
+{
+    // Le défilement n'est pas encore fait quand l'événement arrive.
+    CallAfter([this] { update_hover(ScreenToClient(wxGetMousePosition())); });
 }
 
 void ThumbnailGrid::on_key(wxKeyEvent& event)
@@ -417,6 +476,26 @@ void ThumbnailGrid::on_paint(wxPaintEvent&)
             dc.SetTextForeground(faint);
             const auto size = dc.GetTextExtent(item.kind);
             dc.DrawText(item.kind, picture.x + (picture.width - size.x) / 2, picture.y + (picture.height - size.y) / 2);
+        }
+
+        // Le cadre et le numéro d'une série, autour de la vignette et en bas à
+        // gauche.
+        if (index < series_.size() && series_[index].number != 0) {
+            dc.SetPen(wxPen(series_colour, 2));
+            dc.SetBrush(*wxTRANSPARENT_BRUSH);
+            dc.DrawRoundedRectangle(wxRect(picture).Inflate(3), 4);
+            dc.SetFont(badge_font);
+            wxString number;
+            number << series_[index].number;
+            const auto size = dc.GetTextExtent(number);
+            const wxRect pill(picture.x - 3, picture.GetBottom() + 4 - badge_side,
+                              std::max(badge_side, size.x + 10), badge_side);
+            dc.SetPen(*wxWHITE_PEN);
+            dc.SetBrush(wxBrush(series_colour));
+            dc.DrawRoundedRectangle(pill, badge_side / 2.0);
+            dc.SetTextForeground(*wxWHITE);
+            dc.DrawText(number, pill.x + (pill.width - size.x) / 2, pill.y + (pill.height - size.y) / 2);
+            dc.SetFont(GetFont());
         }
 
         // La case à cocher : ce qui sera transféré.

@@ -4,6 +4,7 @@
 #include "photo_viewer.hpp"
 #include "recap_dialog.hpp"
 #include "result_dialog.hpp"
+#include "series_dialog.hpp"
 #include "text.hpp"
 
 #include "core/local_date_time.hpp"
@@ -145,10 +146,18 @@ MainFrame::MainFrame()
     auto* choice = new wxBoxSizer(wxHORIZONTAL);
     select_all_ = new wxButton(panel, wxID_ANY, fr("Tout sélectionner"));
     select_none_ = new wxButton(panel, wxID_ANY, fr("Ne rien sélectionner"));
-    selection_ = new wxStaticText(panel, wxID_ANY, {});
+    // Coupé au besoin, le texte entier en infobulle : la ligne garde ses boutons.
+    selection_ = new wxStaticText(panel, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                                  wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
     choice->Add(select_all_, 0, wxRIGHT, 8);
     choice->Add(select_none_, 0, wxRIGHT, 12);
     choice->Add(selection_, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
+    // Les séries se regardent quand on veut : aucune question n'est posée
+    // d'office, et le transfert ne les attend pas.
+    series_button_ = new wxButton(panel, wxID_ANY, fr("Séries (0)…"));
+    series_button_->SetToolTip(fr("Les photos qui se suivent et se ressemblent (rafales, séries) : "
+                                  "les voir une série à la fois, et choisir celles à garder."));
+    choice->Add(series_button_, 0, wxRIGHT, 8);
     // Les questions d'abord, puis le récapitulatif.
     transfer_ = new wxButton(panel, wxID_ANY, fr("Transférer…"));
     choice->Add(transfer_, 0);
@@ -170,6 +179,7 @@ MainFrame::MainFrame()
         refresh_series();
     });
     transfer_->Bind(wxEVT_BUTTON, &MainFrame::on_transfer, this);
+    series_button_->Bind(wxEVT_BUTTON, &MainFrame::on_series, this);
     source_button_->Bind(wxEVT_BUTTON,
                          [this](wxCommandEvent&) { choose_folder(source_picker_, fr("Choisir la source")); });
     destination_button_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
@@ -180,7 +190,7 @@ MainFrame::MainFrame()
     select_all_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { grid_->select_all(true); });
     select_none_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { grid_->select_all(false); });
     grid_->on_selection_changed = [this] { on_selection_changed(); };
-    grid_->on_open = [this](std::size_t index) { open_viewer(index); };
+    grid_->on_open = [this](std::size_t index) { open_viewer(this, index); };
     Bind(wxEVT_CLOSE_WINDOW, &MainFrame::on_close, this);
     series_timer_.SetOwner(this);
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { refresh_series(); }, series_timer_.GetId());
@@ -260,6 +270,7 @@ void MainFrame::set_running(bool running)
     select_all_->Enable(choosing);
     select_none_->Enable(choosing);
     transfer_->Enable(choosing);
+    series_button_->Enable(choosing && !series_.empty());
     grid_->Enable(!running && !transferred_);
     if (running)
         verify_->Disable();
@@ -510,6 +521,46 @@ void MainFrame::refresh_series()
         return;
     const auto candidates = session_->series_candidates(fingerprints_);
     series_ = find_series(candidates, series_threshold(series_strictness()));
+    show_series_marks();
+}
+
+void MainFrame::show_series_marks()
+{
+    std::vector<SeriesMark> marks(grid_->size());
+    for (std::size_t number = 0; number < series_.size(); ++number) {
+        const SeriesMark mark{number + 1, series_[number].shots.size()};
+        for (const auto& shot : series_[number].shots) {
+            if (shot.photo < marks.size())
+                marks[shot.photo] = mark;
+            if (shot.raw && *shot.raw < marks.size())
+                marks[*shot.raw] = mark;
+        }
+    }
+    grid_->set_series(std::move(marks));
+    wxString label;
+    label << fr("Séries (") << series_.size() << fr(")…");
+    series_button_->SetLabel(label);
+    series_button_->Enable(session_ && !transferred_ && !worker_.joinable() && !series_.empty());
+    series_button_->GetParent()->Layout();
+}
+
+void MainFrame::on_series(wxCommandEvent&)
+{
+    if (series_.empty())
+        return;
+    // Ouverte sur la série de la photo du clavier, sinon sur la première.
+    std::size_t first = 0;
+    const auto focused = grid_->focused();
+    for (std::size_t number = 0; number < series_.size(); ++number)
+        for (const auto& shot : series_[number].shots)
+            if (shot.photo == focused || shot.raw == focused)
+                first = number;
+    const auto last = show_series(this, series_, first, *grid_,
+                                  [this](wxWindow* parent, std::size_t index) { open_viewer(parent, index); });
+    // De retour dans la grille, là où la vue s'est arrêtée.
+    if (last < series_.size() && !series_[last].shots.empty())
+        grid_->show_item(series_[last].shots.front().photo);
+    grid_->SetFocus();
 }
 
 SeriesStrictness MainFrame::series_strictness() const
@@ -529,6 +580,7 @@ void MainFrame::forget_series()
     series_timer_.Stop();
     fingerprints_.clear();
     series_.clear();
+    show_series_marks();
 }
 
 void MainFrame::on_selection_changed()
@@ -549,6 +601,7 @@ void MainFrame::on_selection_changed()
         text << chosen << fr(" sur ") << total
              << fr(" sélectionnées : seules elles seront transférées, les autres restent sur la source.");
     selection_->SetLabel(text);
+    selection_->SetToolTip(text);
 }
 
 FileView MainFrame::file_view(FileRef file)
@@ -600,6 +653,10 @@ void MainFrame::on_transfer(wxCommandEvent&)
                                 [this](FileRef file) { return file_view(file); }, remaining - 1)
                 : ask_date(this, *session_, plan.pending_dates.front(),
                            file_view({Side::source, plan.pending_dates.front()}), remaining - 1);
+        // Une réponse sur une date peut déplacer une photo dans l'ordre de
+        // prise de vue, donc dans ses séries.
+        if (answered && plan.pending_duplicates.empty())
+            refresh_series();
         if (!answered) {
             phase_->SetLabel(fr("Questions interrompues : Transférer… reprendra là, les réponses données restent."));
             return;
@@ -683,13 +740,13 @@ void MainFrame::show_transfer_result(const TransferPlan& plan, const TransferRun
     show_result(this, *session_, plan, run, destination_root_);
 }
 
-void MainFrame::open_viewer(std::size_t index)
+void MainFrame::open_viewer(wxWindow* parent, std::size_t index)
 {
     if (!session_ || !source_ || index >= session_->analysis().source.media.size())
         return;
     const auto& item = session_->analysis().source.media[index];
     const auto& cell = grid_->item(index);
-    PhotoViewer viewer(this, *source_, item,
+    PhotoViewer viewer(parent, *source_, item,
                        fr(item.entry.relative_path) + fr(" — ") + cell.date + " (" + cell.origin + ")");
     viewer.ShowModal();
 }

@@ -47,9 +47,11 @@ private:
     void stop_worker();
     void show_grid();
     void on_selection_changed();
-    void open_viewer(std::size_t index);
+    void open_viewer(wxWindow* parent, std::size_t index);
+    void on_series(wxCommandEvent& event);
     void take_thumbnail(std::size_t index, Thumbnail thumbnail);
     void refresh_series();
+    void show_series_marks();
     void forget_series();
     [[nodiscard]] SeriesStrictness series_strictness() const;
     void on_transfer(wxCommandEvent& event);
@@ -83,6 +85,7 @@ private:
     wxButton* select_all_ = nullptr;
     wxButton* select_none_ = nullptr;
     wxStaticText* selection_ = nullptr;
+    wxButton* series_button_ = nullptr;
     wxButton* transfer_ = nullptr;
 
     // La source et la destination de la dernière analyse, gardées pour le

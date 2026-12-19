@@ -32,6 +32,13 @@ struct GridItem {
     wxString remarks;                // en infobulle, une ligne par anomalie
 };
 
+// La série d'une case : son numéro, à partir de 1, et combien elle compte de
+// prises de vue. Numéro 0 : hors de toute série.
+struct SeriesMark {
+    std::size_t number = 0;
+    std::size_t shots = 0;
+};
+
 // La grille des vignettes, dessinée à la demande : seules les cases visibles
 // se dessinent, et seules leurs vignettes se décodent, gardées dans un cache
 // de taille bornée. Des milliers de photos ne la ralentissent pas.
@@ -54,6 +61,14 @@ public:
     [[nodiscard]] const std::vector<bool>& selection() const { return selected_; }
     [[nodiscard]] std::size_t selected_count() const;
     void select_all(bool selected);
+    void set_selected(std::size_t index, bool selected);
+
+    // Les séries, une marque par case ; un cadre et le numéro les montrent.
+    void set_series(std::vector<SeriesMark> marks);
+
+    // La case du clavier, et l'y amener en la rendant visible.
+    [[nodiscard]] std::size_t focused() const { return focus_; }
+    void show_item(std::size_t index);
 
     // Appelés au fil de la fenêtre.
     std::function<void()> on_selection_changed;
@@ -65,6 +80,8 @@ private:
     void on_left_down(wxMouseEvent& event);
     void on_double_click(wxMouseEvent& event);
     void on_motion(wxMouseEvent& event);
+    void update_hover(const wxPoint& window_point);
+    void update_hover_after_scroll();
     void on_key(wxKeyEvent& event);
     void update_virtual_size();
     [[nodiscard]] int columns() const;
@@ -80,6 +97,7 @@ private:
 
     std::vector<GridItem> items_;
     std::vector<bool> selected_;
+    std::vector<SeriesMark> series_;
     std::size_t focus_ = 0;  // la case du clavier
     std::size_t anchor_ = 0; // d'où part une sélection étendue par Maj
     std::optional<std::size_t> hovered_;
