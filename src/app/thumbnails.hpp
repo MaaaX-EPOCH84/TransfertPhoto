@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -54,11 +55,22 @@ inline constexpr int thumbnail_side = 160;
 // Gardées compressées, des milliers de vignettes tiennent en mémoire.
 [[nodiscard]] std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item);
 
+// Une vignette, et l'empreinte visuelle d'une photo calculée sur la même
+// image, à sa taille de vignette, sans la décoder une seconde fois.
+struct Thumbnail {
+    std::vector<std::uint8_t> jpeg;
+    // Rien pour une vidéo, ni pour une photo dont rien ne s'est lu.
+    std::optional<std::uint64_t> fingerprint;
+};
+
+// make_thumbnail(), et l'empreinte en plus.
+[[nodiscard]] Thumbnail make_thumbnail_and_fingerprint(Source& source, const MediaItem& item);
+
 // Prépare les vignettes dans un fil à part, de priorité basse, sans jamais
 // ralentir la fenêtre ; en pause pendant un transfert, qui passe avant.
 class ThumbnailLoader {
 public:
-    using Ready = std::function<void(std::size_t index, std::vector<std::uint8_t> jpeg)>;
+    using Ready = std::function<void(std::size_t index, Thumbnail thumbnail)>;
 
     // ready est appelé depuis le fil de travail : à lui de repasser au fil de
     // la fenêtre (CallAfter).

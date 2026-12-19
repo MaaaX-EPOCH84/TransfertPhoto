@@ -9,10 +9,14 @@
 #include "thumbnails.hpp"
 
 #include <wx/frame.h>
+#include <wx/timer.h>
 
 #include <chrono>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <thread>
+#include <vector>
 
 class wxButton;
 class wxCheckBox;
@@ -43,6 +47,9 @@ private:
     void show_grid();
     void on_selection_changed();
     void open_viewer(std::size_t index);
+    void take_thumbnail(std::size_t index, Thumbnail thumbnail);
+    void refresh_series();
+    void forget_series();
     void on_transfer(wxCommandEvent& event);
     [[nodiscard]] FileView file_view(FileRef file);
     void sync_options();
@@ -87,6 +94,13 @@ private:
     // Après la session, qu'il lit : détruit avant elle.
     std::unique_ptr<ThumbnailLoader> thumbnails_;
     ThumbnailGrid* grid_ = nullptr;
+
+    // Les empreintes visuelles arrivent avec les vignettes, au rang de la
+    // source ; les séries se refont au plus deux fois par seconde, pas à
+    // chaque empreinte.
+    std::vector<std::optional<std::uint64_t>> fingerprints_;
+    std::vector<PhotoSeries> series_;
+    wxTimer series_timer_;
 
     // L'analyse se fait dans ce fil, pour que la fenêtre ne se fige jamais.
     std::jthread worker_;

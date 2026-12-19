@@ -1,7 +1,9 @@
 #include "core/session.hpp"
 
 #include "core/destination.hpp"
+#include "core/destination_path.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace transfertphoto {
@@ -137,6 +139,29 @@ TransferPlan TransferSession::plan() const
     return plan_transfer(analysis_.source, analysis_.source_dating, analysis_.verdicts, date_answers_,
                          analysis_.destination, duplicates_, duplicate_answers_, options_,
                          analysis_.destination_date(), analysis_.free_space, selected_);
+}
+
+std::vector<SeriesCandidate>
+TransferSession::series_candidates(std::span<const std::optional<std::uint64_t>> fingerprints) const
+{
+    const auto& media = analysis_.source.media;
+    // Une analyse interrompue peut ne pas avoir daté ni jugé tout l'inventaire.
+    const auto count = std::min({media.size(), analysis_.source_dating.media.size(), analysis_.verdicts.size()});
+    std::vector<SeriesCandidate> candidates;
+    candidates.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& verdict = analysis_.verdicts[i];
+        auto choice = i < date_answers_.media.size() ? date_answers_.media[i] : std::nullopt;
+        if (!choice)
+            choice = date_answers_.all;
+        if (!choice && !verdict.plausible())
+            choice = verdict.preselected();
+        // Le classement par date ne change rien à la date, seulement au dossier.
+        const auto placement = place(analysis_.source_dating.media[i], verdict, choice, true);
+        candidates.push_back({media[i].entry.relative_path, media[i].format, placement.date,
+                              i < fingerprints.size() ? fingerprints[i] : std::nullopt});
+    }
+    return candidates;
 }
 
 TransferRun carry_out(const TransferSession& session, const TransferPlan& plan, Source& source, Source& destination,

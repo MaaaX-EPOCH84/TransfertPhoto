@@ -10,6 +10,7 @@
 #include "core/deleter.hpp"
 #include "core/journal.hpp"
 #include "core/media_format.hpp"
+#include "core/series.hpp"
 #include "core/version.hpp"
 
 #include <wx/arrstr.h>
@@ -166,6 +167,8 @@ MainFrame::MainFrame()
     grid_->on_selection_changed = [this] { on_selection_changed(); };
     grid_->on_open = [this](std::size_t index) { open_viewer(index); };
     Bind(wxEVT_CLOSE_WINDOW, &MainFrame::on_close, this);
+    series_timer_.SetOwner(this);
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { refresh_series(); }, series_timer_.GetId());
 
     apply(load_settings(settings_file()));
     set_running(false);
@@ -173,6 +176,7 @@ MainFrame::MainFrame()
 
 MainFrame::~MainFrame()
 {
+    series_timer_.Stop();
     stop_worker();
 }
 
@@ -266,6 +270,7 @@ void MainFrame::on_analyse(wxCommandEvent&)
 
     (void)save_settings(settings_file(), settings());
     thumbnails_.reset();
+    forget_series();
     grid_->set_items({});
     session_.reset();
     source_ = std::make_unique<DirectorySource>(source_path);
@@ -320,6 +325,7 @@ void MainFrame::on_close(wxCloseEvent&)
 {
     stop_worker();
     thumbnails_.reset();
+    series_timer_.Stop();
     (void)save_settings(settings_file(), settings());
     Destroy();
 }
@@ -456,10 +462,44 @@ void MainFrame::show_grid()
     on_selection_changed();
 
     grid_->SetFocus();
+    forget_series();
+    fingerprints_.assign(analysis.source.media.size(), std::nullopt);
     thumbnails_ = std::make_unique<ThumbnailLoader>(
-        *source_, analysis.source, [this](std::size_t index, std::vector<std::uint8_t> jpeg) {
-            CallAfter([this, index, jpeg = std::move(jpeg)]() mutable { grid_->set_thumbnail(index, std::move(jpeg)); });
+        *source_, analysis.source, [this](std::size_t index, Thumbnail thumbnail) {
+            CallAfter([this, index, thumbnail = std::move(thumbnail)]() mutable {
+                take_thumbnail(index, std::move(thumbnail));
+            });
         });
+}
+
+void MainFrame::take_thumbnail(std::size_t index, Thumbnail thumbnail)
+{
+    // Une vignette d'une analyse précédente peut arriver après la suivante :
+    // le rang n'existe plus, ou plus pour la même photo.
+    if (index >= fingerprints_.size())
+        return;
+    if (!thumbnail.jpeg.empty())
+        grid_->set_thumbnail(index, std::move(thumbnail.jpeg));
+    if (thumbnail.fingerprint) {
+        fingerprints_[index] = thumbnail.fingerprint;
+        if (!series_timer_.IsRunning())
+            series_timer_.StartOnce(500);
+    }
+}
+
+void MainFrame::refresh_series()
+{
+    if (!session_)
+        return;
+    const auto candidates = session_->series_candidates(fingerprints_);
+    series_ = find_series(candidates, default_series_threshold);
+}
+
+void MainFrame::forget_series()
+{
+    series_timer_.Stop();
+    fingerprints_.clear();
+    series_.clear();
 }
 
 void MainFrame::on_selection_changed()

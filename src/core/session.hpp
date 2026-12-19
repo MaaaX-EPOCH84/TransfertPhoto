@@ -7,6 +7,7 @@
 #include "core/inventory.hpp"
 #include "core/journal.hpp"
 #include "core/local_date_time.hpp"
+#include "core/series.hpp"
 #include "core/source.hpp"
 #include "core/transfer.hpp"
 #include "core/transfer_plan.hpp"
@@ -15,6 +16,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <system_error>
@@ -98,6 +100,15 @@ public:
     [[nodiscard]] const TransferOptions& options() const { return options_; }
 
     [[nodiscard]] TransferPlan plan() const;
+
+    // Les photos et vidéos de la source telles que les voit la recherche des
+    // séries, avec les empreintes connues (au rang de la source ; une liste
+    // plus courte laisse les dernières sans empreinte). La date est celle
+    // qui classera le fichier : devant une date invraisemblable, le choix
+    // fait, sinon celui qui est présélectionné. Les chemins renvoient à
+    // l'analyse : la liste ne survit pas à la session.
+    [[nodiscard]] std::vector<SeriesCandidate>
+    series_candidates(std::span<const std::optional<std::uint64_t>> fingerprints) const;
 
 private:
     void refresh_duplicates();

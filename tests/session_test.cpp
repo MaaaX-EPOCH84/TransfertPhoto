@@ -256,3 +256,49 @@ TEST_CASE("le transfert d'une session ecrit son journal")
     CHECK(fs::exists(f.library_root.path() / "__A_TRIER__" / "2000" / "01" / "01" / "IMG_0002.JPG"));
     CHECK(fs::exists(f.library_root.path() / "2023" / "12" / "25" / "IMG_0001.xmp"));
 }
+
+TEST_CASE("les series voient la date qui classera chaque photo et les empreintes connues")
+{
+    Fixture f;
+    TransferSession session(f.analysis());
+    const auto& analysis = session.analysis();
+    const auto first = index_of(analysis.source, "DCIM/IMG_0001.JPG");
+    const auto unset = index_of(analysis.source, "DCIM/IMG_0002.JPG");
+    const auto& unset_dates = analysis.source_dating.media[unset];
+    REQUIRE_FALSE(analysis.verdicts[unset].plausible());
+    REQUIRE(analysis.verdicts[unset].replacement);
+    const auto replacement = unset_dates.candidates[*analysis.verdicts[unset].replacement].value;
+    const LocalDateTime clock_unset{2000, 1, 1, 0, 3, 0, 0};
+
+    // Une liste d'empreintes plus courte que la source : les dernières n'en
+    // ont pas.
+    std::vector<std::optional<std::uint64_t>> fingerprints(analysis.source.media.size() - 1);
+    fingerprints[first] = 0x1234;
+    const auto last = analysis.source.media.size() - 1;
+
+    SECTION("sans reponse, la date preselectionnee : la suivante vraisemblable")
+    {
+        const auto candidates = session.series_candidates(fingerprints);
+        REQUIRE(candidates.size() == analysis.source.media.size());
+        CHECK(candidates[first].relative_path == "DCIM/IMG_0001.JPG");
+        CHECK(candidates[first].format == MediaFormat::jpeg);
+        CHECK(candidates[first].date == LocalDateTime{2023, 12, 25, 18, 4, 0, 0});
+        CHECK(candidates[first].fingerprint == 0x1234u);
+        CHECK(candidates[unset].date == replacement);
+        CHECK(candidates[unset].date != clock_unset);
+        CHECK_FALSE(candidates[unset].fingerprint);
+        CHECK_FALSE(candidates[last].fingerprint);
+    }
+    SECTION("la reponse propre a la photo l'emporte")
+    {
+        session.date_answers().all = ImplausibleDateChoice::use_next;
+        session.date_answers().media.resize(unset + 1);
+        session.date_answers().media[unset] = ImplausibleDateChoice::keep;
+        CHECK(session.series_candidates(fingerprints)[unset].date == clock_unset);
+    }
+    SECTION("appliquer a tous vaut pour la photo sans reponse propre")
+    {
+        session.date_answers().all = ImplausibleDateChoice::to_sort;
+        CHECK(session.series_candidates(fingerprints)[unset].date == clock_unset);
+    }
+}

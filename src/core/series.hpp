@@ -12,6 +12,10 @@
 
 namespace transfertphoto {
 
+// Le seuil de ressemblance par défaut, en bits différents sur 64 : le cran
+// « normale ».
+inline constexpr unsigned default_series_threshold = 10;
+
 // Une photo ou une vidéo du lot, telle que la voit la recherche des séries.
 struct SeriesCandidate {
     std::string_view relative_path; // chemin de la source : UTF-8, séparé par « / »

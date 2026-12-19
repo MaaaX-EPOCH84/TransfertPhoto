@@ -4,6 +4,7 @@
 #include "core/media_format.hpp"
 #include "core/preview.hpp"
 #include "core/video_frame.hpp"
+#include "core/visual_fingerprint.hpp"
 #include "core/webp_image.hpp"
 
 #include <wx/log.h>
@@ -297,16 +298,43 @@ wxImage load_large_view(Source& source, const MediaItem& item, int max_side)
     return load_still(source, item, orientation, max_side);
 }
 
-std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item)
+namespace {
+
+// L'empreinte de l'image d'une vignette : RGB sans transparence, la
+// transparence éventuelle étant déjà posée sur du blanc.
+std::optional<std::uint64_t> fingerprint_of(const wxImage& image)
+{
+    if (!image.IsOk())
+        return std::nullopt;
+    RgbImage rgb;
+    rgb.width = static_cast<unsigned>(image.GetWidth());
+    rgb.height = static_cast<unsigned>(image.GetHeight());
+    const unsigned char* data = image.GetData();
+    rgb.pixels.assign(data, data + static_cast<std::size_t>(rgb.width) * rgb.height * 3);
+    return visual_fingerprint(rgb);
+}
+
+// La vignette encodée, et son empreinte si on la demande.
+Thumbnail finished(const wxImage& image, bool with_fingerprint)
+{
+    Thumbnail thumbnail;
+    thumbnail.jpeg = encode(image);
+    if (with_fingerprint)
+        thumbnail.fingerprint = fingerprint_of(image);
+    return thumbnail;
+}
+
+Thumbnail prepare(Source& source, const MediaItem& item, bool with_fingerprint)
 {
     if (kind_of(item.format) == MediaKind::video) {
-        // Le .thm d'abord, s'il se lit ; sinon une image de la vidéo.
+        // Le .thm d'abord, s'il se lit ; sinon une image de la vidéo. Une
+        // vidéo n'entre dans aucune série : pas d'empreinte.
         auto image = load_thm(source, item);
         if (!image.IsOk())
             image = load_video_frame(source, item, 2 * thumbnail_side);
         if (!image.IsOk())
             return {};
-        return encode(fitted(image));
+        return finished(fitted(image), false);
     }
     if (item.format == MediaFormat::heif) {
         // La vignette intégrée à l'image principale d'abord, si elle est
@@ -316,22 +344,29 @@ std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item)
             to_wx_image(decode_heif(source, entry.relative_path, entry.size, 2 * thumbnail_side, min_embedded_side));
         if (!image.IsOk())
             return {};
-        return encode(fitted(image));
+        return finished(fitted(image), with_fingerprint);
     }
     const bool raw = is_raw(item.format);
     if (!raw && !is_decodable_still(item.format))
         return {};
     const auto& entry = item.entry;
-    const auto preview = read_embedded_preview(source, entry.relative_path, entry.size);
+    auto preview = read_embedded_preview(source, entry.relative_path, entry.size);
 
     if (!preview.jpeg.empty()) {
-        if (preview.orientation == 1 && std::max(preview.width, preview.height) <= thumbnail_side)
-            return preview.jpeg;
+        if (preview.orientation == 1 && std::max(preview.width, preview.height) <= thumbnail_side) {
+            // La vignette intégrée sert telle quelle ; l'empreinte demande
+            // tout de même de la décoder, ce qui coûte peu à cette taille.
+            Thumbnail thumbnail;
+            if (with_fingerprint)
+                thumbnail.fingerprint = fingerprint_of(decode(preview.jpeg, wxBITMAP_TYPE_JPEG));
+            thumbnail.jpeg = std::move(preview.jpeg);
+            return thumbnail;
+        }
         // Le plus petit aperçu d'un RAW peut être grand (celui d'un RAF) :
         // décodé d'emblée réduit.
         const auto image = decode(preview.jpeg, wxBITMAP_TYPE_JPEG, 2 * thumbnail_side);
         if (image.IsOk())
-            return encode(fitted(oriented(image, preview.orientation)));
+            return finished(fitted(oriented(image, preview.orientation)), with_fingerprint);
     }
     // Un RAW sans aperçu ne se développe pas : il garde l'aperçu neutre.
     if (raw)
@@ -341,7 +376,19 @@ std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item)
     const auto image = load_still(source, item, preview.orientation, 2 * thumbnail_side);
     if (!image.IsOk())
         return {};
-    return encode(fitted(image));
+    return finished(fitted(image), with_fingerprint);
+}
+
+} // namespace
+
+std::vector<std::uint8_t> make_thumbnail(Source& source, const MediaItem& item)
+{
+    return prepare(source, item, false).jpeg;
+}
+
+Thumbnail make_thumbnail_and_fingerprint(Source& source, const MediaItem& item)
+{
+    return prepare(source, item, true);
 }
 
 void lower_current_thread_priority() noexcept
@@ -387,9 +434,9 @@ void ThumbnailLoader::run(std::stop_token stop)
         }
         if (stop.stop_requested())
             return;
-        auto jpeg = make_thumbnail(source_, inventory_.media[index]);
-        if (!jpeg.empty())
-            ready_(index, std::move(jpeg));
+        auto thumbnail = make_thumbnail_and_fingerprint(source_, inventory_.media[index]);
+        if (!thumbnail.jpeg.empty() || thumbnail.fingerprint)
+            ready_(index, std::move(thumbnail));
     }
 }
 
