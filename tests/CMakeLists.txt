@@ -54,6 +54,7 @@ add_executable(transfertphoto_tests
     raw_samples.hpp
     rgb_image_test.cpp
     safe_copy_test.cpp
+    series_test.cpp
     session_test.cpp
     settings_test.cpp
     source_io_test.cpp

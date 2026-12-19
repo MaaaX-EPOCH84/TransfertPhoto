@@ -50,6 +50,8 @@ add_library(transfertphoto_core STATIC
     rgb_image.hpp
     safe_copy.cpp
     safe_copy.hpp
+    series.cpp
+    series.hpp
     session.cpp
     session.hpp
     settings.cpp
