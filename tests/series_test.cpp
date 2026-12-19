@@ -264,3 +264,23 @@ TEST_CASE("find_series: a RAW pairs with the first other photo by path")
     CHECK(found[0].shots[1].photo == 0);
     CHECK_FALSE(found[0].shots[1].raw);
 }
+
+TEST_CASE("series_threshold: strict 6, normal 10, wide 16 bits")
+{
+    using transfertphoto::series_threshold;
+    using transfertphoto::SeriesStrictness;
+    STATIC_CHECK(series_threshold(SeriesStrictness::strict) == 6);
+    STATIC_CHECK(series_threshold(SeriesStrictness::normal) == 10);
+    STATIC_CHECK(series_threshold(SeriesStrictness::wide) == 16);
+
+    // Deux photos à 8 bits l'une de l'autre, puis une troisième à 13 de la
+    // deuxième : chaque cran coupe ailleurs.
+    const std::vector list{
+        photo("IMG_0001.JPG", at(2026, 0), base),
+        photo("IMG_0002.JPG", at(2026, 1), flipped(0, 8)),
+        photo("IMG_0003.JPG", at(2026, 2), flipped(0, 21)),
+    };
+    CHECK(find_series(list, series_threshold(SeriesStrictness::strict)).empty());
+    CHECK(photos_of(find_series(list, series_threshold(SeriesStrictness::normal))) == Expected{{0, 1}});
+    CHECK(photos_of(find_series(list, series_threshold(SeriesStrictness::wide))) == Expected{{0, 1, 2}});
+}

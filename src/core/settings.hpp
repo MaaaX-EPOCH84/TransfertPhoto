@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/duplicate_decisions.hpp"
+#include "core/series.hpp"
 
 #include <filesystem>
 #include <string>
@@ -17,6 +18,7 @@ struct Settings {
     TransferMode mode = TransferMode::copy;
     bool sort_by_date = true;
     bool verify_copies = false;
+    SeriesStrictness series = SeriesStrictness::normal;
 
     friend bool operator==(const Settings&, const Settings&) = default;
 };

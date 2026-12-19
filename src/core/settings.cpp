@@ -57,6 +57,19 @@ std::string_view yes_no(bool value)
     return value ? "oui" : "non";
 }
 
+std::string_view strictness_name(SeriesStrictness strictness)
+{
+    switch (strictness) {
+    case SeriesStrictness::strict:
+        return "stricte";
+    case SeriesStrictness::wide:
+        return "large";
+    case SeriesStrictness::normal:
+        break;
+    }
+    return "normale";
+}
+
 } // namespace
 
 fs::path settings_directory()
@@ -93,6 +106,7 @@ std::string serialize_settings(const Settings& settings)
     text += std::string("mode=") + (settings.mode == TransferMode::move ? "deplacement" : "copie") + "\n";
     text += "classement=" + std::string(yes_no(settings.sort_by_date)) + "\n";
     text += "relecture=" + std::string(yes_no(settings.verify_copies)) + "\n";
+    text += "series=" + std::string(strictness_name(settings.series)) + "\n";
     return text;
 }
 
@@ -127,6 +141,10 @@ Settings parse_settings(std::string_view text)
                 flag = true;
             else if (value == "non")
                 flag = false;
+        } else if (key == "series") {
+            for (const auto strictness : {SeriesStrictness::strict, SeriesStrictness::normal, SeriesStrictness::wide})
+                if (value == strictness_name(strictness))
+                    settings.series = strictness;
         }
     }
     return settings;

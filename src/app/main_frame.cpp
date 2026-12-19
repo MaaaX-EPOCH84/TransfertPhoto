@@ -16,6 +16,7 @@
 #include <wx/arrstr.h>
 #include <wx/button.h>
 #include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/dirdlg.h>
 #include <wx/gauge.h>
 #include <wx/msgdlg.h>
@@ -114,7 +115,15 @@ MainFrame::MainFrame()
     options->Add(copy_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
     options->Add(move_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 24);
     options->Add(sort_by_date_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 24);
-    options->Add(verify_, 0, wxALIGN_CENTER_VERTICAL);
+    options->Add(verify_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 24);
+    // Les crans dans l'ordre de SeriesStrictness.
+    const wxString strictness_labels[] = {fr("stricte"), fr("normale"), fr("large")};
+    series_strictness_ = new wxChoice(panel, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                      static_cast<int>(std::size(strictness_labels)), strictness_labels);
+    series_strictness_->SetToolTip(fr("Ressemblance demandée entre deux photos qui se suivent pour en faire une série :\n"
+                                      "stricte, presque identiques ; large, simplement proches."));
+    options->Add(new wxStaticText(panel, wxID_ANY, fr("Séries :")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+    options->Add(series_strictness_, 0, wxALIGN_CENTER_VERTICAL);
     layout->Add(options, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
     // L'analyse.
@@ -154,6 +163,12 @@ MainFrame::MainFrame()
     move_->Bind(wxEVT_RADIOBUTTON, [this](wxCommandEvent&) { update_options(); });
     sort_by_date_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { sync_options(); });
     verify_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { sync_options(); });
+    // Le cran ne touche pas à l'analyse : les séries se refont aussitôt,
+    // sans attendre la prochaine empreinte.
+    series_strictness_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+        series_timer_.Stop();
+        refresh_series();
+    });
     transfer_->Bind(wxEVT_BUTTON, &MainFrame::on_transfer, this);
     source_button_->Bind(wxEVT_BUTTON,
                          [this](wxCommandEvent&) { choose_folder(source_picker_, fr("Choisir la source")); });
@@ -188,6 +203,7 @@ Settings MainFrame::settings() const
     settings.mode = move_->GetValue() ? TransferMode::move : TransferMode::copy;
     settings.sort_by_date = sort_by_date_->GetValue();
     settings.verify_copies = copy_->GetValue() && verify_->GetValue();
+    settings.series = series_strictness();
     return settings;
 }
 
@@ -199,6 +215,7 @@ void MainFrame::apply(const Settings& settings)
     copy_->SetValue(settings.mode == TransferMode::copy);
     sort_by_date_->SetValue(settings.sort_by_date);
     verify_->SetValue(settings.verify_copies);
+    series_strictness_->SetSelection(static_cast<int>(settings.series));
     update_options();
 }
 
@@ -492,7 +509,19 @@ void MainFrame::refresh_series()
     if (!session_)
         return;
     const auto candidates = session_->series_candidates(fingerprints_);
-    series_ = find_series(candidates, default_series_threshold);
+    series_ = find_series(candidates, series_threshold(series_strictness()));
+}
+
+SeriesStrictness MainFrame::series_strictness() const
+{
+    switch (series_strictness_->GetSelection()) {
+    case 0:
+        return SeriesStrictness::strict;
+    case 2:
+        return SeriesStrictness::wide;
+    default:
+        return SeriesStrictness::normal;
+    }
 }
 
 void MainFrame::forget_series()

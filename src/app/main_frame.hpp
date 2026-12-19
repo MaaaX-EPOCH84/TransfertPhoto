@@ -20,6 +20,7 @@
 
 class wxButton;
 class wxCheckBox;
+class wxChoice;
 class wxCloseEvent;
 class wxCommandEvent;
 class wxGauge;
@@ -50,6 +51,7 @@ private:
     void take_thumbnail(std::size_t index, Thumbnail thumbnail);
     void refresh_series();
     void forget_series();
+    [[nodiscard]] SeriesStrictness series_strictness() const;
     void on_transfer(wxCommandEvent& event);
     [[nodiscard]] FileView file_view(FileRef file);
     void sync_options();
@@ -72,6 +74,7 @@ private:
     wxRadioButton* move_ = nullptr;
     wxCheckBox* sort_by_date_ = nullptr;
     wxCheckBox* verify_ = nullptr;
+    wxChoice* series_strictness_ = nullptr;
     wxButton* analyse_ = nullptr;
     wxButton* stop_ = nullptr;
     wxGauge* gauge_ = nullptr;

@@ -24,7 +24,20 @@ TEST_CASE("les reglages se relisent tels qu'ils ont ete ecrits")
     settings.mode = TransferMode::move;
     settings.sort_by_date = false;
     settings.verify_copies = true;
+    settings.series = SeriesStrictness::wide;
     CHECK(parse_settings(serialize_settings(settings)) == settings);
+}
+
+TEST_CASE("chaque cran des series se relit tel qu'il a ete ecrit")
+{
+    for (const auto strictness : {SeriesStrictness::strict, SeriesStrictness::normal, SeriesStrictness::wide}) {
+        Settings settings;
+        settings.series = strictness;
+        CHECK(parse_settings(serialize_settings(settings)).series == strictness);
+    }
+    CHECK(serialize_settings(Settings{}).find("series=normale\n") != std::string::npos);
+    CHECK(parse_settings("series=stricte\n").series == SeriesStrictness::strict);
+    CHECK(parse_settings("series=large\n").series == SeriesStrictness::wide);
 }
 
 TEST_CASE("pourcent, retour a la ligne et retour chariot tiennent sur leur ligne")
@@ -36,13 +49,14 @@ TEST_CASE("pourcent, retour a la ligne et retour chariot tiennent sur leur ligne
     CHECK(parse_settings(text).source == settings.source);
 }
 
-TEST_CASE("par defaut : copie, classement par date, sans relecture")
+TEST_CASE("par defaut : copie, classement par date, sans relecture, series normales")
 {
     const Settings settings = parse_settings("");
     CHECK(settings.source.empty());
     CHECK(settings.mode == TransferMode::copy);
     CHECK(settings.sort_by_date);
     CHECK_FALSE(settings.verify_copies);
+    CHECK(settings.series == SeriesStrictness::normal);
 }
 
 TEST_CASE("une ligne inconnue ou mal formee est ignoree")
@@ -52,10 +66,12 @@ TEST_CASE("une ligne inconnue ou mal formee est ignoree")
                                          "sans egal\r\n"
                                          "mode=n'importe quoi\r\n"
                                          "classement=peut-etre\r\n"
+                                         "series=Large\r\n"
                                          "destination=C:\\Users\\Max\\Photos\r\n");
     CHECK(settings.destination == "C:\\Users\\Max\\Photos");
     CHECK(settings.mode == TransferMode::copy);
     CHECK(settings.sort_by_date);
+    CHECK(settings.series == SeriesStrictness::normal);
 }
 
 TEST_CASE("les reglages s'enregistrent sans laisser de fichier temporaire")
