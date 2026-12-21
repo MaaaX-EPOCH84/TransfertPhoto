@@ -173,6 +173,35 @@ void show_result(wxWindow* parent, const TransferSession& session, const Transfe
         }
     }
 
+    // Les écartées des séries, mises à la corbeille après le transfert.
+    std::size_t set_aside_removed = 0;
+    for (const auto& entry : report.set_aside) {
+        const auto& item = analysis.source.media.at(entry.media_index);
+        const auto path = fr(entry.companion ? item.companions.at(*entry.companion).entry.relative_path
+                                             : item.entry.relative_path);
+        switch (entry.outcome) {
+        case SetAsideEntry::Outcome::removed:
+            if (entry.deletion == DeletionOutcome::trashed || entry.deletion == DeletionOutcome::deleted)
+                set_aside_removed += entry.companion ? 0 : 1;
+            else
+                rows.push_back({path, fr("écartée de sa série, ") + kept_text(entry.deletion, entry.error)});
+            break;
+        case SetAsideEntry::Outcome::series_unsafe: {
+            // Une série toute décochée garde ses photos, comme on l'a voulu.
+            const auto trim = std::ranges::find(plan.series, entry.series, &SeriesTrim::number);
+            if (trim == plan.series.end() || trim->kept.empty())
+                break;
+            wxString what;
+            what << fr("écartée de la série ") << entry.series
+                 << fr(", gardée : aucune photo gardée de cette série n'est arrivée");
+            rows.push_back({path, what});
+            break;
+        }
+        case SetAsideEntry::Outcome::carrier_kept:
+            break;
+        }
+    }
+
     wxString heading;
     switch (report.outcome) {
     case ScanOutcome::completed:
@@ -200,6 +229,15 @@ void show_result(wxWindow* parent, const TransferSession& session, const Transfe
                 << originals_deleted << fr(" définitivement, ") << originals_kept << fr(" gardés.") << "\n";
     if (!report.cleanup.entries.empty())
         summary << fr("Ménage des doublons : ") << cleaned << fr(" supprimés.") << "\n";
+    if (const auto set_aside = plan.set_aside_count(); set_aside > 0) {
+        summary << fr("Écartées des séries : ") << set_aside;
+        if (moving && session.options().trash_set_aside)
+            summary << fr(", ") << set_aside_removed << fr(" retirées de la source, ")
+                    << set_aside - set_aside_removed << fr(" gardées.");
+        else
+            summary << fr(", laissées sur la source.");
+        summary << "\n";
+    }
     if (report.leftovers_removed > 0)
         summary << fr("Restes d'un transfert précédent effacés : ") << report.leftovers_removed << "\n";
     if (run.journal.empty())

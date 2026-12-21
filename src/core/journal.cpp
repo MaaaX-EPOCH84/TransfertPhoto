@@ -2,6 +2,7 @@
 
 #include "core/version.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -75,6 +76,11 @@ std::string deletion_text(DeletionOutcome outcome, const std::error_code& error)
     return "?";
 }
 
+bool gone(DeletionOutcome outcome)
+{
+    return outcome == DeletionOutcome::trashed || outcome == DeletionOutcome::deleted;
+}
+
 std::string copied_line(const CopiedFile& file, const std::string& planned, const fs::path& root)
 {
     const std::string destination = file.outcome == CopyResult::Outcome::copied
@@ -129,7 +135,8 @@ std::string journal_text(const JournalHeader& header, const TransferPlan& plan, 
     out << "Destination : " << utf8(header.destination) << "\n";
     out << "Mode : " << (move ? "déplacement" : "copie") << " · "
         << (header.options.sort_by_date ? "classement par date" : "à plat")
-        << (verify ? " · copies relues" : "") << "\n";
+        << (verify ? " · copies relues" : "")
+        << (move && header.options.trash_set_aside ? " · écartées des séries à la corbeille" : "") << "\n";
     out << "Issue : "
         << (report.outcome == ScanOutcome::completed     ? "complet"
             : report.outcome == ScanOutcome::interrupted ? "interrompu"
@@ -216,6 +223,50 @@ std::string journal_text(const JournalHeader& header, const TransferPlan& plan, 
         }
     }
 
+    // Les photos écartées des séries, laissées sur la source ou parties.
+    std::size_t set_aside_removed = 0;
+    if (!plan.series.empty()) {
+        const bool trashing = move && header.options.trash_set_aside;
+        out << "\nÉcartées des séries\n";
+        for (const auto& trim : plan.series) {
+            for (const auto index : trim.set_aside) {
+                const auto& item = source_inventory.media[index];
+                const auto prefix = "  " + item.entry.relative_path + " : série " + std::to_string(trim.number) + ", ";
+                const bool reached = std::ranges::any_of(
+                    report.set_aside, [index](const SetAsideEntry& entry) { return entry.media_index == index; });
+                if (!reached) {
+                    out << prefix
+                        << (trashing ? "laissée sur la source, le transfert s'est arrêté avant"
+                                     : "laissée sur la source")
+                        << "\n";
+                    continue;
+                }
+                for (const auto& entry : report.set_aside) {
+                    if (entry.media_index != index)
+                        continue;
+                    out << (entry.companion ? "  " + item.companions[*entry.companion].entry.relative_path + " : "
+                                            : prefix);
+                    switch (entry.outcome) {
+                    case SetAsideEntry::Outcome::removed:
+                        out << deletion_text(entry.deletion, entry.error);
+                        if (!entry.companion && gone(entry.deletion))
+                            ++set_aside_removed;
+                        break;
+                    case SetAsideEntry::Outcome::series_unsafe:
+                        out << (trim.kept.empty() ? "laissée sur la source, aucune photo de la série n'est gardée"
+                                                  : "laissée sur la source, aucune photo gardée de la série n'est "
+                                                    "arrivée");
+                        break;
+                    case SetAsideEntry::Outcome::carrier_kept:
+                        out << "gardé avec sa photo";
+                        break;
+                    }
+                    out << "\n";
+                }
+            }
+        }
+    }
+
     out << "\nBilan\n"
         << "  photos et vidéos transférées : " << transferred << "\n"
         << "  accompagnants transférés : " << companions << "\n"
@@ -223,6 +274,9 @@ std::string journal_text(const JournalHeader& header, const TransferPlan& plan, 
         << "  doublons non transférés : " << plan.duplicates.not_transferred.size() << "\n"
         << "  doublons supprimés au ménage : " << cleaned << "\n"
         << "  écartées pour leur date : " << plan.skipped_for_date.size() << "\n";
+    if (!plan.series.empty())
+        out << "  écartées des séries : " << plan.set_aside_count() << "\n"
+            << "  écartées des séries retirées de la source : " << set_aside_removed << "\n";
     return out.str();
 }
 

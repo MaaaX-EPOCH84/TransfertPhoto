@@ -20,6 +20,7 @@
 #include <stop_token>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace transfertphoto {
@@ -99,6 +100,11 @@ public:
     TransferOptions& options() { return options_; }
     [[nodiscard]] const TransferOptions& options() const { return options_; }
 
+    // Les séries que le plan prend pour dire les photos écartées, telles que
+    // find_series() les a rendues sur series_candidates() ; figées par la
+    // fenêtre au récapitulatif.
+    void set_series(std::vector<PhotoSeries> series) { series_ = std::move(series); }
+
     [[nodiscard]] TransferPlan plan() const;
 
     // Les photos et vidéos de la source telles que les voit la recherche des
@@ -119,6 +125,7 @@ private:
     DateAnswers date_answers_;
     DuplicateAnswers duplicate_answers_;
     TransferOptions options_;
+    std::vector<PhotoSeries> series_;
 };
 
 struct TransferRun {

@@ -138,7 +138,7 @@ TransferPlan TransferSession::plan() const
 {
     return plan_transfer(analysis_.source, analysis_.source_dating, analysis_.verdicts, date_answers_,
                          analysis_.destination, duplicates_, duplicate_answers_, options_,
-                         analysis_.destination_date(), analysis_.free_space, selected_);
+                         analysis_.destination_date(), analysis_.free_space, selected_, series_);
 }
 
 std::vector<SeriesCandidate>

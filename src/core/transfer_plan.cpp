@@ -27,7 +27,15 @@ bool TransferPlan::ready() const noexcept
     return pending_dates.empty() && pending_duplicates.empty() && enough_space();
 }
 
-PlannedDeletions planned_deletions(const TransferPlan& plan, TransferMode mode)
+std::size_t TransferPlan::set_aside_count() const noexcept
+{
+    std::size_t count = 0;
+    for (const auto& trim : series)
+        count += trim.set_aside.size();
+    return count;
+}
+
+PlannedDeletions planned_deletions(const TransferPlan& plan, const TransferOptions& options)
 {
     PlannedDeletions count;
     const auto add = [&count](Side side) { (side == Side::source ? count.source : count.destination) += 1; };
@@ -36,9 +44,15 @@ PlannedDeletions planned_deletions(const TransferPlan& plan, TransferMode mode)
     for (const auto& deletion : plan.duplicates.companion_deletions)
         add(deletion.doomed.carrier.side);
     // En déplacement, la source part une fois sa copie relue.
-    if (mode == TransferMode::move)
+    if (options.mode == TransferMode::move) {
         for (const auto& operation : plan.operations)
             count.source += 1 + operation.companion_names.size();
+        // Au plus : une série dont aucune photo gardée n'arrive garde les siennes.
+        if (options.trash_set_aside)
+            for (const auto& trim : plan.series)
+                if (!trim.kept.empty())
+                    count.source += trim.set_aside.size() + trim.companions;
+    }
     return count;
 }
 
@@ -47,7 +61,7 @@ TransferPlan plan_transfer(const Inventory& source, const Dating& source_dating,
                            const Inventory& destination, const DuplicateSearch& duplicates,
                            const DuplicateAnswers& duplicate_answers, const TransferOptions& options,
                            const DestinationDate& destination_date, std::optional<std::uint64_t> free_space,
-                           const std::vector<bool>& selected)
+                           const std::vector<bool>& selected, std::span<const PhotoSeries> series)
 {
     const auto is_selected = [&](std::size_t i) { return selected.empty() || (i < selected.size() && selected[i]); };
     TransferPlan plan;
@@ -110,6 +124,33 @@ TransferPlan plan_transfer(const Inventory& source, const Dating& source_dating,
         plan.bytes_to_write += operation.bytes;
         plan.companions += operation.companion_names.size();
         plan.operations.push_back(std::move(operation));
+    }
+
+    // Les séries : ce qui est gardé et ce qui est écarté, photo par photo ;
+    // les deux fichiers d'une paire RAW + JPEG se comptent chacun.
+    std::set<std::size_t> transferred;
+    for (const auto& operation : plan.operations)
+        transferred.insert(operation.media_index);
+    for (std::size_t number = 0; number < series.size(); ++number) {
+        SeriesTrim trim;
+        trim.number = number + 1;
+        const auto sort = [&](std::size_t index) {
+            if (index >= source.media.size())
+                return;
+            if (!is_selected(index)) {
+                trim.set_aside.push_back(index);
+                trim.companions += source.media[index].companions.size();
+            } else if (transferred.contains(index)) {
+                trim.kept.push_back(index);
+            }
+        };
+        for (const auto& shot : series[number].shots) {
+            sort(shot.photo);
+            if (shot.raw)
+                sort(*shot.raw);
+        }
+        if (!trim.set_aside.empty())
+            plan.series.push_back(std::move(trim));
     }
     return plan;
 }

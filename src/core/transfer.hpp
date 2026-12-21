@@ -41,6 +41,22 @@ struct FileTransfer {
     [[nodiscard]] bool succeeded() const noexcept;
 };
 
+// Ce qu'est devenue une photo écartée d'une série, ou l'un de ses
+// accompagnants, quand on a demandé de les mettre à la corbeille.
+struct SetAsideEntry {
+    std::size_t media_index = 0;          // dans l'inventaire de la source
+    std::optional<std::size_t> companion; // rang de l'accompagnant, s'il s'agit de lui
+    std::size_t series = 0;               // numéro de la série, compté depuis 1
+    enum class Outcome {
+        removed,       // voir deletion
+        series_unsafe, // aucune photo gardée de la série n'est arrivée : gardée
+        carrier_kept,  // accompagnant d'une photo gardée : gardé avec elle
+    };
+    Outcome outcome = Outcome::removed;
+    DeletionOutcome deletion = DeletionOutcome::failed; // pour removed
+    std::error_code error;
+};
+
 struct TransferProgress {
     std::size_t files_done = 0; // opérations terminées
     std::size_t files_total = 0;
@@ -53,6 +69,10 @@ struct TransferReport {
     std::size_t leftovers_removed = 0;            // temporaires d'un transfert précédent
     CleanupReport cleanup;
     std::vector<FileTransfer> files; // les opérations menées, dans l'ordre du plan
+    // En déplacement avec trash_set_aside, les photos écartées des séries et
+    // leurs accompagnants, dans l'ordre du plan ; vide sinon, ou si le
+    // transfert s'est arrêté avant.
+    std::vector<SetAsideEntry> set_aside;
 
     [[nodiscard]] std::vector<const FileTransfer*> failures() const;
 };
@@ -79,7 +99,11 @@ struct TransferRequest {
 //   - un nom pris entre le récapitulatif et la copie passe au numéro suivant ;
 //   - une erreur sur un fichier n'arrête rien : sa source reste, l'échec se
 //     liste ; une source qui disparaît arrête tout, de même qu'un arrêt
-//     demandé, entre deux blocs, sans fichier temporaire laissé.
+//     demandé, entre deux blocs, sans fichier temporaire laissé ;
+//   - en déplacement avec trash_set_aside, une fois tout transféré, les
+//     photos écartées d'une série vont à la corbeille avec leurs
+//     accompagnants, mais seulement si une photo gardée de cette série est
+//     arrivée et a été vérifiée avec les siens ; sinon elles restent.
 [[nodiscard]] TransferReport run_transfer(const TransferRequest& request, std::stop_token stop,
                                           const std::function<void(const TransferProgress&)>& on_progress = {});
 

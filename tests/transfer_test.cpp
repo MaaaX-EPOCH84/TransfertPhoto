@@ -13,6 +13,7 @@
 
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -57,6 +58,18 @@ struct Pipeline {
     TransferOptions options;
     DuplicateAnswers duplicate_answers;
     FakeDeleter deleter;
+    // Les séries et les photos désélectionnées, par leur chemin sur la carte.
+    std::vector<std::vector<std::string>> series_paths;
+    std::vector<std::string> deselected;
+
+    std::size_t index_of(const std::string& relative) const
+    {
+        for (std::size_t i = 0; i < card_inventory.media.size(); ++i)
+            if (card_inventory.media[i].entry.relative_path == relative)
+                return i;
+        FAIL("pas dans l'inventaire : " << relative);
+        return 0;
+    }
 
     void prepare()
     {
@@ -71,8 +84,18 @@ struct Pipeline {
         const DestinationDate date_of = [this](std::size_t i) -> std::optional<LocalDateTime> {
             return library_dating.media[i].retained().value;
         };
+        std::vector<bool> selected(card_inventory.media.size(), true);
+        for (const auto& path : deselected)
+            selected[index_of(path)] = false;
+        std::vector<PhotoSeries> series;
+        for (const auto& paths : series_paths) {
+            PhotoSeries one;
+            for (const auto& path : paths)
+                one.shots.push_back({index_of(path), {}});
+            series.push_back(std::move(one));
+        }
         plan = plan_transfer(card_inventory, card_dating, verdicts, {}, library_inventory, duplicates,
-                             duplicate_answers, options, date_of, std::nullopt);
+                             duplicate_answers, options, date_of, std::nullopt, selected, series);
         REQUIRE(plan.ready());
     }
 
@@ -278,4 +301,106 @@ TEST_CASE("la progression couvre aussi la relecture des copies")
     CHECK(last.bytes_total == 2 * p.plan.bytes_to_write);
     CHECK(last.bytes_done == last.bytes_total);
     CHECK(last.files_done == 1);
+}
+
+TEST_CASE("en deplacement, les ecartees d'une serie partent a la corbeille apres une gardee arrivee")
+{
+    Pipeline p;
+    write_file(p.on_card("S/1.JPG"), photo("2023:12:25 18:04:00"));
+    write_file(p.on_card("S/2.JPG"), photo("2023:12:25 18:04:01"));
+    write_file(p.on_card("S/2.xmp"), "<x/>");
+    write_file(p.on_card("S/3.JPG"), photo("2023:12:25 18:04:02"));
+    p.series_paths = {{"S/1.JPG", "S/2.JPG", "S/3.JPG"}};
+    p.deselected = {"S/2.JPG", "S/3.JPG"};
+    p.options.mode = TransferMode::move;
+    p.options.trash_set_aside = true;
+    p.prepare();
+
+    const auto report = p.run();
+    CHECK(report.outcome == ScanOutcome::completed);
+    REQUIRE(report.files.size() == 1);
+    REQUIRE(report.set_aside.size() == 3);
+    CHECK(report.set_aside[0].media_index == p.index_of("S/2.JPG"));
+    CHECK_FALSE(report.set_aside[0].companion);
+    CHECK(report.set_aside[0].series == 1);
+    CHECK(report.set_aside[0].outcome == SetAsideEntry::Outcome::removed);
+    CHECK(report.set_aside[0].deletion == DeletionOutcome::trashed);
+    CHECK(report.set_aside[1].companion == std::optional<std::size_t>{0});
+    CHECK(report.set_aside[1].deletion == DeletionOutcome::trashed);
+    CHECK(report.set_aside[2].media_index == p.index_of("S/3.JPG"));
+    // La gardée d'abord, puis les écartées, rien de copié d'elles.
+    REQUIRE(p.deleter.trashed.size() == 4);
+    CHECK(p.deleter.trashed[0] == p.on_card("S/1.JPG"));
+    CHECK(p.deleter.trashed[1] == p.on_card("S/2.JPG"));
+    CHECK(p.deleter.trashed[2] == p.on_card("S/2.xmp"));
+    CHECK(p.deleter.trashed[3] == p.on_card("S/3.JPG"));
+    CHECK_FALSE(fs::exists(p.in_library("2023/12/25/S/2.JPG")));
+    CHECK_FALSE(fs::exists(p.in_library("2023/12/25/2.JPG")));
+}
+
+TEST_CASE("une serie dont aucune gardee n'est arrivee garde ses ecartees")
+{
+    Pipeline p;
+    write_file(p.on_card("S/1.JPG"), photo("2023:12:25 18:04:00"));
+    write_file(p.on_card("S/2.JPG"), photo("2023:12:25 18:04:01"));
+    write_file(p.on_card("S/2.xmp"), "<x/>");
+    p.series_paths = {{"S/1.JPG", "S/2.JPG"}};
+    p.deselected = {"S/2.JPG"};
+    p.options.mode = TransferMode::move;
+    p.options.trash_set_aside = true;
+    p.prepare();
+    // La gardée change depuis l'analyse : elle n'arrive pas.
+    write_file(p.on_card("S/1.JPG"), "abîmée");
+
+    const auto report = p.run();
+    REQUIRE(report.failures().size() == 1);
+    REQUIRE(report.set_aside.size() == 2);
+    CHECK(report.set_aside[0].outcome == SetAsideEntry::Outcome::series_unsafe);
+    CHECK(report.set_aside[1].outcome == SetAsideEntry::Outcome::carrier_kept);
+    CHECK(p.deleter.trashed.empty());
+    CHECK(fs::exists(p.on_card("S/2.JPG")));
+    CHECK(fs::exists(p.on_card("S/2.xmp")));
+}
+
+TEST_CASE("les ecartees d'une serie restent en copie, ou sans qu'on demande la corbeille")
+{
+    for (const auto mode : {TransferMode::copy, TransferMode::move}) {
+        Pipeline p;
+        write_file(p.on_card("S/1.JPG"), photo("2023:12:25 18:04:00"));
+        write_file(p.on_card("S/2.JPG"), photo("2023:12:25 18:04:01"));
+        p.series_paths = {{"S/1.JPG", "S/2.JPG"}};
+        p.deselected = {"S/2.JPG"};
+        p.options.mode = mode;
+        p.options.trash_set_aside = mode == TransferMode::copy;
+        p.prepare();
+
+        const auto report = p.run();
+        CHECK(report.files.size() == 1);
+        CHECK(report.set_aside.empty());
+        CHECK(fs::exists(p.on_card("S/2.JPG")));
+        CHECK(p.deleter.trashed.size() == (mode == TransferMode::move ? 1u : 0u));
+    }
+}
+
+TEST_CASE("sur une carte sans corbeille, les ecartees restent sans la double confirmation")
+{
+    Pipeline p;
+    write_file(p.on_card("S/1.JPG"), photo("2023:12:25 18:04:00"));
+    write_file(p.on_card("S/2.JPG"), photo("2023:12:25 18:04:01"));
+    p.series_paths = {{"S/1.JPG", "S/2.JPG"}};
+    p.deselected = {"S/2.JPG"};
+    p.options.mode = TransferMode::move;
+    p.options.trash_set_aside = true;
+    p.prepare();
+    p.deleter.trash_available = false;
+
+    const auto kept = p.run();
+    REQUIRE(kept.set_aside.size() == 1);
+    CHECK(kept.set_aside[0].deletion == DeletionOutcome::no_trash);
+    CHECK(fs::exists(p.on_card("S/2.JPG")));
+
+    const auto confirmed = p.run({}, {}, true);
+    REQUIRE(confirmed.set_aside.size() == 1);
+    CHECK(confirmed.set_aside[0].deletion == DeletionOutcome::deleted);
+    CHECK_FALSE(fs::exists(p.on_card("S/2.JPG")));
 }

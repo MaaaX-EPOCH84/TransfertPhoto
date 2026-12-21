@@ -664,13 +664,16 @@ void MainFrame::on_transfer(wxCommandEvent&)
     }
     phase_->SetLabel(fr("Toutes les questions ont une réponse."));
 
-    // L'essai à blanc, puis Lancer.
+    // L'essai à blanc, puis Lancer. Les séries s'y figent telles que la
+    // grille les montre : ce qui en est écarté est ce qui y est décoché.
+    session_->set_series(series_);
     const auto plan = session_->plan();
     const auto launch = show_recap(this, *session_, plan, source_root_, destination_root_);
     if (!launch) {
         phase_->SetLabel(fr("Transfert pas lancé : Transférer… y revient."));
         return;
     }
+    session_->options().trash_set_aside = launch->trash_set_aside;
     start_transfer(plan, *launch);
 }
 

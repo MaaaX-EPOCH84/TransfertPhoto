@@ -137,11 +137,69 @@ TEST_CASE("le journal liste ce qui n'a pas ete transfere et fait le bilan")
 TEST_CASE("le mode copie a plat se dit tel quel")
 {
     Fixture f;
-    f.header.options = {TransferMode::copy, false, false};
+    f.header.options = {TransferMode::copy, false, false, false};
     f.report.outcome = ScanOutcome::completed;
     const auto text = f.text();
     CHECK(text.find("Mode : copie · à plat\n") != std::string::npos);
     CHECK(text.find("Issue : complet\n") != std::string::npos);
+}
+
+TEST_CASE("le journal dit ce que sont devenues les ecartees des series")
+{
+    Fixture f;
+    f.source.media.push_back(item("S/2.JPG", {"S/2.xmp"})); // 5
+    f.source.media.push_back(item("S/3.JPG"));              // 6
+    f.source.media.push_back(item("T/1.JPG"));              // 7
+    f.source.media.push_back(item("U/2.JPG"));              // 8 : sa gardée, IMG_0002, a échoué
+    f.plan.series = {{1, {0}, {5, 6}, 1}, {2, {}, {7}, 0}, {3, {1}, {8}, 0}};
+    f.report.outcome = ScanOutcome::completed;
+
+    // Laissées sur la source, sans corbeille demandée.
+    auto text = f.text();
+    CHECK(text.find("\nÉcartées des séries\n  S/2.JPG : série 1, laissée sur la source\n"
+                    "  S/3.JPG : série 1, laissée sur la source\n"
+                    "  T/1.JPG : série 2, laissée sur la source\n"
+                    "  U/2.JPG : série 3, laissée sur la source\n")
+          != std::string::npos);
+    CHECK(text.ends_with("  écartées des séries : 4\n  écartées des séries retirées de la source : 0\n"));
+
+    // À la corbeille : l'une part avec son .xmp, l'autre échoue, la série
+    // sans photo gardée arrivée garde la sienne.
+    f.header.options.trash_set_aside = true;
+    const auto entry = [](std::size_t media, std::optional<std::size_t> companion, std::size_t series,
+                          SetAsideEntry::Outcome outcome, DeletionOutcome deletion) {
+        SetAsideEntry result;
+        result.media_index = media;
+        result.companion = companion;
+        result.series = series;
+        result.outcome = outcome;
+        result.deletion = deletion;
+        return result;
+    };
+    using enum SetAsideEntry::Outcome;
+    f.report.set_aside = {entry(5, {}, 1, removed, DeletionOutcome::trashed),
+                          entry(5, 0, 1, removed, DeletionOutcome::trashed),
+                          entry(6, {}, 1, removed, DeletionOutcome::failed),
+                          entry(7, {}, 2, series_unsafe, DeletionOutcome::failed),
+                          entry(8, {}, 3, series_unsafe, DeletionOutcome::failed)};
+    text = f.text();
+    CHECK(text.find("Mode : déplacement · classement par date · copies relues · écartées des séries à la "
+                    "corbeille\n")
+          != std::string::npos);
+    CHECK(text.find("\nÉcartées des séries\n  S/2.JPG : série 1, mis à la corbeille\n"
+                    "  S/2.xmp : mis à la corbeille\n"
+                    "  S/3.JPG : série 1, gardé : la suppression a échoué\n"
+                    "  T/1.JPG : série 2, laissée sur la source, aucune photo de la série n'est gardée\n"
+                    "  U/2.JPG : série 3, laissée sur la source, aucune photo gardée de la série n'est arrivée\n")
+          != std::string::npos);
+    CHECK(text.ends_with("  écartées des séries : 4\n  écartées des séries retirées de la source : 1\n"));
+
+    // Arrêté avant d'y venir.
+    f.report.set_aside.clear();
+    f.report.outcome = ScanOutcome::interrupted;
+    text = f.text();
+    CHECK(text.find("  S/2.JPG : série 1, laissée sur la source, le transfert s'est arrêté avant\n")
+          != std::string::npos);
 }
 
 TEST_CASE("chaque journal a son fichier, jamais ecrit par-dessus un autre")

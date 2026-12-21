@@ -208,7 +208,7 @@ TEST_CASE("le plan dit ce qui sera supprime de chaque cote")
     // En copie, rien ne se supprime.
     auto plan = session.plan();
     REQUIRE(plan.ready());
-    auto deletions = planned_deletions(plan, TransferMode::copy);
+    auto deletions = planned_deletions(plan, session.options());
     CHECK(deletions.source == 0);
     CHECK(deletions.destination == 0);
 
@@ -218,7 +218,7 @@ TEST_CASE("le plan dit ce qui sera supprime de chaque cote")
     session.options().mode = TransferMode::move;
     plan = session.plan();
     REQUIRE(plan.ready());
-    deletions = planned_deletions(plan, TransferMode::move);
+    deletions = planned_deletions(plan, session.options());
     CHECK(deletions.source == 5);
     CHECK(deletions.destination == 0);
 
@@ -228,7 +228,7 @@ TEST_CASE("le plan dit ce qui sera supprime de chaque cote")
     session.duplicate_answers().all_within_destination = WithinDestinationChoice::keep_one;
     plan = session.plan();
     REQUIRE(plan.ready());
-    deletions = planned_deletions(plan, TransferMode::move);
+    deletions = planned_deletions(plan, session.options());
     CHECK(deletions.source == 7);
     CHECK(deletions.destination == 3);
     CHECK(plan.duplicates.companion_deletions.size() == 1);

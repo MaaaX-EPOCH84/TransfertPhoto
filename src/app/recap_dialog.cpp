@@ -9,6 +9,7 @@
 #include <wx/dialog.h>
 #include <wx/listctrl.h>
 #include <wx/msgdlg.h>
+#include <wx/radiobut.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 
@@ -40,6 +41,13 @@ public:
         AppendColumn(fr("Fichier"), wxLIST_FORMAT_LEFT, 300);
         AppendColumn(fr("Vers, ou pourquoi"), wxLIST_FORMAT_LEFT, 330);
         SetItemCount(static_cast<long>(rows_.size()));
+    }
+
+    void set_rows(std::vector<Row> rows)
+    {
+        rows_ = std::move(rows);
+        SetItemCount(static_cast<long>(rows_.size()));
+        Refresh();
     }
 
 private:
@@ -86,29 +94,41 @@ wxString count_text(std::size_t count, const char* one, const char* many)
     return text;
 }
 
-} // namespace
+// Ce que montre l'essai à blanc, selon le sort choisi pour les photos
+// écartées des séries.
+struct Composition {
+    std::vector<Row> rows;
+    wxString summary;
+    bool source_permanent = false;
+    bool destination_permanent = false;
+    std::size_t permanent_count = 0;
+    bool nothing_to_do = false;
+};
 
-std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& session, const TransferPlan& plan,
-                                 const std::filesystem::path& source_root,
-                                 const std::filesystem::path& destination_root)
+Composition compose(const TransferSession& session, const TransferPlan& plan, const TransferOptions& options,
+                    const std::filesystem::path& source_root, const std::filesystem::path& destination_root)
 {
     const auto& analysis = session.analysis();
-    const auto& options = session.options();
     const bool moving = options.mode == TransferMode::move;
-    const auto deletions = planned_deletions(plan, options.mode);
+    const bool trashing = moving && options.trash_set_aside;
+    Composition result;
+    const auto deletions = planned_deletions(plan, options);
     // Une suppression sur un volume sans corbeille est définitive.
     const bool source_permanent = deletions.source > 0 && !volume_has_trash(source_root);
     const bool destination_permanent = deletions.destination > 0 && !volume_has_trash(destination_root);
-    const auto permanent_count =
+    result.source_permanent = source_permanent;
+    result.destination_permanent = destination_permanent;
+    result.permanent_count =
         (source_permanent ? deletions.source : 0) + (destination_permanent ? deletions.destination : 0);
+    result.nothing_to_do = plan.operations.empty() && deletions.source + deletions.destination == 0;
     const auto deletion_kind = [&](Side side) {
         return (side == Side::source ? source_permanent : destination_permanent) ? fr("Supprimer, définitivement")
                                                                                  : fr("Mettre à la corbeille");
     };
 
     // Les lignes, dans l'ordre où les choses se feront : le ménage, puis le
-    // transfert, puis ce qui reste.
-    std::vector<Row> rows;
+    // transfert, puis les écartées des séries, puis ce qui reste.
+    auto& rows = result.rows;
     for (const auto& deletion : plan.duplicates.deletions)
         rows.push_back({deletion_kind(deletion.doomed.side) + " (" + side_text(deletion.doomed.side) + ")",
                         path_of(analysis, deletion.doomed),
@@ -130,10 +150,35 @@ std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& sessio
         to_sort += operation.folder.starts_with("__A_TRIER__") ? 1 : 0;
     }
 
+    // Les écartées des séries : à la corbeille après le transfert, si une
+    // photo gardée de leur série est arrivée.
+    std::set<std::size_t> set_aside;
+    std::size_t to_trash = 0;
+    for (const auto& trim : plan.series) {
+        for (const auto index : trim.set_aside) {
+            set_aside.insert(index);
+            const auto& item = analysis.source.media.at(index);
+            wxString detail;
+            detail << fr("écartée de la série ") << trim.number;
+            if (!item.companions.empty())
+                detail << " (+ " << count_text(item.companions.size(), "accompagnant", "accompagnants") << ")";
+            wxString action = fr("Laisser sur la source");
+            if (trashing && !trim.kept.empty()) {
+                action = deletion_kind(Side::source) + " (" + side_text(Side::source) + ")";
+                detail << fr(", une fois une photo gardée de la série arrivée");
+                ++to_trash;
+            } else if (trashing) {
+                detail << fr(", aucune photo de la série n'est gardée");
+            }
+            rows.push_back({action, fr(item.entry.relative_path), detail});
+        }
+    }
+
     const auto left = [&](const std::vector<std::size_t>& indices, const char* why) {
         for (const auto index : indices)
-            rows.push_back({fr("Laisser sur la source"), fr(analysis.source.media.at(index).entry.relative_path),
-                            fr(why)});
+            if (!set_aside.contains(index))
+                rows.push_back({fr("Laisser sur la source"),
+                                fr(analysis.source.media.at(index).entry.relative_path), fr(why)});
     };
     // Une copie qui n'est pas transférée l'est parce que la destination en a
     // une, ou parce qu'une autre copie de la source part à sa place.
@@ -161,7 +206,7 @@ std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& sessio
     std::size_t videos = 0;
     for (const auto& operation : plan.operations)
         (kind_of(analysis.source.media.at(operation.media_index).format) == MediaKind::photo ? photos : videos) += 1;
-    wxString summary;
+    auto& summary = result.summary;
     summary << (moving ? fr("Déplacer : chaque original n'est supprimé de la source qu'une fois sa copie relue "
                             "et trouvée identique.")
                        : fr("Copier : la source reste telle quelle."))
@@ -189,13 +234,39 @@ std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& sessio
                                                 : fr(", à la corbeille"))
                 << ".\n";
     }
-    const auto kept_count =
-        plan.duplicates.not_transferred.size() + plan.skipped_for_date.size() + plan.not_selected.size();
+    const auto set_aside_count = plan.set_aside_count();
+    if (set_aside_count > 0) {
+        summary << fr("Écartées des séries : ") << set_aside_count;
+        if (to_trash > 0)
+            summary << fr(", dont ") << to_trash
+                    << (source_permanent ? fr(" supprimées définitivement") : fr(" à la corbeille"))
+                    << fr(" si une photo gardée de leur série arrive");
+        else
+            summary << fr(", laissées sur la source");
+        summary << ".\n";
+    }
+    const auto selection_left = plan.not_selected.size() - std::min(plan.not_selected.size(), set_aside.size());
+    const auto kept_count = plan.duplicates.not_transferred.size() + plan.skipped_for_date.size() + selection_left;
     if (kept_count > 0)
         summary << fr("Laissées sur la source : ") << already.size() << fr(" déjà dans la destination, ")
                 << count_text(twins.size(), "doublon", "doublons") << fr(" d'une photo transférée, ")
                 << count_text(plan.skipped_for_date.size(), "écartée", "écartées") << fr(" pour sa date, ")
-                << count_text(plan.not_selected.size(), "désélectionnée", "désélectionnées") << ".";
+                << count_text(selection_left, "désélectionnée", "désélectionnées") << ".";
+    summary.Trim();
+    return result;
+}
+
+} // namespace
+
+std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& session, const TransferPlan& plan,
+                                 const std::filesystem::path& source_root,
+                                 const std::filesystem::path& destination_root)
+{
+    auto options = session.options();
+    const bool moving = options.mode == TransferMode::move;
+    // Rien de mémorisé : on repart de « laisser » à chaque récapitulatif.
+    options.trash_set_aside = false;
+    auto composition = compose(session, plan, options, source_root, destination_root);
 
     wxDialog dialog(parent, wxID_ANY, fr("Récapitulatif"), wxDefaultPosition, wxDefaultSize,
                     wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
@@ -203,34 +274,76 @@ std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& sessio
     auto* heading = new wxStaticText(&dialog, wxID_ANY, fr("Essai à blanc : rien n'est encore fait."));
     heading->SetFont(heading->GetFont().Bold());
     layout->Add(heading, 0, wxALL, 12);
-    layout->Add(new wxStaticText(&dialog, wxID_ANY, summary), 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
+    auto* summary = new wxStaticText(&dialog, wxID_ANY, composition.summary);
+    layout->Add(summary, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
-    const bool nothing_to_do = plan.operations.empty() && deletions.source + deletions.destination == 0;
-    wxString blocker;
-    if (!plan.enough_space())
-        blocker << fr("Pas assez de place en destination : il manque ")
-                << human_bytes(plan.bytes_to_write - plan.free_space.value_or(0)) << ".";
-    else if (nothing_to_do)
-        blocker = fr("Rien à faire.");
-    if (!blocker.empty()) {
-        auto* warning = new wxStaticText(&dialog, wxID_ANY, blocker);
-        warning->SetForegroundColour(wxColour(200, 40, 40));
-        warning->SetFont(warning->GetFont().Bold());
-        layout->Add(warning, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
+    // Le sort des écartées des séries ne se demande qu'en déplacement : en
+    // copie, la source reste telle quelle.
+    wxRadioButton* leave = nullptr;
+    wxRadioButton* trash = nullptr;
+    if (moving && plan.set_aside_count() > 0) {
+        auto* choice = new wxBoxSizer(wxHORIZONTAL);
+        wxString label;
+        label << fr("Photos écartées des séries (") << plan.set_aside_count() << ") :";
+        choice->Add(new wxStaticText(&dialog, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+        leave = new wxRadioButton(&dialog, wxID_ANY, fr("les laisser sur la source"), wxDefaultPosition,
+                                  wxDefaultSize, wxRB_GROUP);
+        trash = new wxRadioButton(&dialog, wxID_ANY, fr("les mettre à la corbeille"));
+        trash->SetToolTip(fr("Après le transfert, et seulement pour une série dont une photo gardée est arrivée ; "
+                             "leurs accompagnants partent avec elles."));
+        leave->SetValue(true);
+        choice->Add(leave, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+        choice->Add(trash, 0, wxALIGN_CENTER_VERTICAL);
+        layout->Add(choice, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
     }
 
-    layout->Add(new RowList(&dialog, std::move(rows)), 1, wxEXPAND | wxLEFT | wxRIGHT, 12);
+    auto* warning = new wxStaticText(&dialog, wxID_ANY, wxString());
+    warning->SetForegroundColour(wxColour(200, 40, 40));
+    warning->SetFont(warning->GetFont().Bold());
+    layout->Add(warning, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
+
+    auto* list = new RowList(&dialog, composition.rows);
+    layout->Add(list, 1, wxEXPAND | wxLEFT | wxRIGHT, 12);
 
     auto* footer = new wxBoxSizer(wxHORIZONTAL);
     footer->AddStretchSpacer();
     footer->Add(new wxButton(&dialog, wxID_CANCEL, fr("Annuler")), 0, wxRIGHT, 8);
     auto* launch = new wxButton(&dialog, wxID_OK, fr("Lancer"));
-    launch->Enable(blocker.empty());
     footer->Add(launch, 0);
     layout->Add(footer, 0, wxEXPAND | wxALL, 12);
 
+    // Ce qui empêche de lancer, selon la composition du moment.
+    const auto show_blocker = [&] {
+        wxString blocker;
+        if (!plan.enough_space())
+            blocker << fr("Pas assez de place en destination : il manque ")
+                    << human_bytes(plan.bytes_to_write - plan.free_space.value_or(0)) << ".";
+        else if (composition.nothing_to_do)
+            blocker = fr("Rien à faire.");
+        warning->SetLabel(blocker);
+        warning->Show(!blocker.empty());
+        launch->Enable(blocker.empty());
+    };
+    show_blocker();
+
+    const auto on_choice = [&](wxCommandEvent&) {
+        options.trash_set_aside = trash->GetValue();
+        composition = compose(session, plan, options, source_root, destination_root);
+        summary->SetLabel(composition.summary);
+        list->set_rows(composition.rows);
+        show_blocker();
+        dialog.Layout();
+    };
+    if (trash != nullptr) {
+        leave->Bind(wxEVT_RADIOBUTTON, on_choice);
+        trash->Bind(wxEVT_RADIOBUTTON, on_choice);
+    }
+
     Launch result;
     launch->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
+        const auto permanent_count = composition.permanent_count;
+        const bool source_permanent = composition.source_permanent;
+        const bool destination_permanent = composition.destination_permanent;
         if (permanent_count > 0) {
             // Deux confirmations, et l'on peut encore renoncer à chacune.
             wxString where = source_permanent && destination_permanent ? fr("Ni la source ni la destination n'ont")
@@ -242,6 +355,9 @@ std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& sessio
                   << fr(" définitivement, sans retour possible.");
             if (moving && source_permanent)
                 first << fr("\nUn original n'est supprimé qu'une fois sa copie relue et trouvée identique.");
+            if (options.trash_set_aside && source_permanent)
+                first << fr("\nLes photos écartées d'une série ne le sont qu'une fois une photo gardée de cette "
+                            "série arrivée.");
             wxMessageDialog ask_first(&dialog, first, fr("Suppression définitive"),
                                       wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
             ask_first.SetYesNoLabels(fr("Continuer"), fr("Annuler"));
@@ -257,6 +373,7 @@ std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& sessio
                 return;
             result.permanent_deletion_confirmed = true;
         }
+        result.trash_set_aside = options.trash_set_aside;
         dialog.EndModal(wxID_OK);
     });
 

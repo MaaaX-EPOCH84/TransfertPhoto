@@ -27,6 +27,8 @@ struct Fixture {
     DuplicateSearch duplicates;
     DuplicateAnswers duplicate_answers;
     TransferOptions options;
+    std::vector<bool> selected; // vide : tout
+    std::vector<PhotoSeries> series;
 
     std::size_t add(const std::string& path, std::uint64_t size, std::vector<DateCandidate> candidates,
                     std::vector<std::pair<std::string, std::uint64_t>> companions = {}, DateVerdict verdict = {})
@@ -58,7 +60,7 @@ struct Fixture {
     TransferPlan plan(std::optional<std::uint64_t> free_space = std::nullopt) const
     {
         return plan_transfer(source, dating, verdicts, date_answers, destination, duplicates, duplicate_answers,
-                             options, {}, free_space);
+                             options, {}, free_space, selected, series);
     }
 };
 
@@ -169,6 +171,70 @@ TEST_CASE("les doublons sans reponse bloquent le plan, et leurs reponses le regl
     const auto renamed = f.plan();
     REQUIRE(renamed.operations.size() == 2);
     CHECK(renamed.operations[1].name == "c (2).jpg");
+}
+
+TEST_CASE("les photos desselectionnees d'une serie sont ecartees, les transferees gardees")
+{
+    Fixture f;
+    const auto date = from_exif(christmas);
+    f.add("A/1.JPG", 10, {date});                         // 0 : gardée
+    f.add("A/2.JPG", 10, {date}, {{"A/2.xmp", 1}});       // 1 : écartée, avec son .xmp
+    f.add("A/3.JPG", 10, {date});                         // 2 : sélectionnée mais écartée pour sa date
+    f.add("A/4.JPG", 10, {date});                         // 3 : JPEG gardé d'une paire
+    f.add("A/4.CR2", 10, {date});                         // 4 : son RAW, écarté
+    f.add("B/1.JPG", 10, {date});                         // 5 et 6 : série toute gardée
+    f.add("B/2.JPG", 10, {date});
+    f.add("C/1.JPG", 10, {date}, {{"C/1.xmp", 1}});       // 7 et 8 : série toute écartée
+    f.add("C/2.JPG", 10, {date});
+    f.date_answers.media = {std::nullopt, std::nullopt, ImplausibleDateChoice::skip};
+    f.verdicts[2] = implausible(std::nullopt);
+    f.selected = {true, false, true, true, false, true, true, false, false};
+    f.series = {PhotoSeries{{{0, {}}, {1, {}}, {2, {}}, {3, 4}}}, PhotoSeries{{{5, {}}, {6, {}}}},
+                PhotoSeries{{{7, {}}, {8, {}}}}};
+
+    const auto plan = f.plan();
+    REQUIRE(plan.ready());
+    CHECK(plan.skipped_for_date == std::vector<std::size_t>{2});
+    // Les écartées restent aussi des désélectionnées.
+    CHECK(plan.not_selected == std::vector<std::size_t>{1, 4, 7, 8});
+    REQUIRE(plan.series.size() == 2);
+    CHECK(plan.series[0].number == 1);
+    CHECK(plan.series[0].kept == std::vector<std::size_t>{0, 3});
+    CHECK(plan.series[0].set_aside == std::vector<std::size_t>{1, 4});
+    CHECK(plan.series[0].companions == 1);
+    CHECK(plan.series[1].number == 3);
+    CHECK(plan.series[1].kept.empty());
+    CHECK(plan.series[1].set_aside == std::vector<std::size_t>{7, 8});
+    CHECK(plan.series[1].companions == 1);
+    CHECK(plan.set_aside_count() == 4);
+}
+
+TEST_CASE("les ecartees des series ne comptent aux suppressions qu'en deplacement et sur demande")
+{
+    Fixture f;
+    const auto date = from_exif(christmas);
+    f.add("A/1.JPG", 10, {date});
+    f.add("A/2.JPG", 10, {date}, {{"A/2.xmp", 1}});
+    f.add("C/1.JPG", 10, {date});
+    f.add("C/2.JPG", 10, {date});
+    f.selected = {true, false, false, false};
+    f.series = {PhotoSeries{{{0, {}}, {1, {}}}}, PhotoSeries{{{2, {}}, {3, {}}}}};
+
+    f.options.trash_set_aside = true;
+    auto plan = f.plan();
+    REQUIRE(plan.ready());
+    CHECK(planned_deletions(plan, f.options).source == 0); // en copie, jamais
+
+    f.options.mode = TransferMode::move;
+    f.options.trash_set_aside = false;
+    plan = f.plan();
+    CHECK(planned_deletions(plan, f.options).source == 1); // l'original transféré
+
+    // La photo écartée de la première série et son .xmp ; pas celles de la
+    // seconde, qui n'a rien de gardé.
+    f.options.trash_set_aside = true;
+    plan = f.plan();
+    CHECK(planned_deletions(plan, f.options).source == 3);
 }
 
 TEST_CASE("l'espace libre se compare aux octets a ecrire")
