@@ -2,7 +2,7 @@
 
 Statut : ⬜ à faire · 🔶 en cours · ✅ fait · ❌ annulé
 
-Curseur : P57
+Curseur : P58
 
 | # | id | Étape | Contenu | État |
 |---|---|---|---|---|
@@ -93,8 +93,8 @@ Curseur : P57
 
 Validé par MaaaX au `_plan 9` (2026-12-24) : un appareil ne sert que de source, la destination reste un dossier ; sous Linux, seuls les appareils déjà montés par le bureau sont montrés, rien n'est monté par nous. Aucun appareil réel ici : accès non éprouvés, essais à MaaaX.
 
-9.1 🔶 [P57] Un appareil dans le cœur — identité mémorisable, liste des appareils, suppression demandée à la source (le ménage et le transfert passent aujourd'hui par un chemin local)
-9.2 ⬜ [P58] Linux, montages GVFS — trouver les téléphones et appareils photo déjà montés, les lire sans les traiter comme un disque
+9.1 ✅ [P57] Un appareil dans le cœur — identité mémorisable, liste des appareils, suppression demandée à la source (le ménage et le transfert passent aujourd'hui par un chemin local). Décision : `src/core/device.hpp`, `DeviceInfo` (identité opaque et stable, nom à montrer) et `DeviceCatalog` (`connected()` ; `open()` jamais nul, même pour un appareil absent, la même source servant avant et après un débranchement ; reconnu à son identité seule) ; `Source::has_trash()` (faux par défaut) et `Source::remove_permanently()` (non permise par défaut) ; `delete_from_source()` dans `deleter.hpp`, seul passage du ménage, du transfert et des séries : un chemin local passe par la corbeille comme avant, un appareil supprime lui-même, définitivement et seulement si c'est confirmé, un refus gardant le fichier ; le récapitulatif interroge `has_trash()` au lieu d'un chemin ; `Settings::source_device`, clés `appareil` et `appareil_nom`, à côté du dossier, employées par la fenêtre en P59. Écartés : un `Deleter` propre à chaque appareil (la source sait déjà le joindre) ; une source nulle pour un appareil absent (l'attente de P60 en a besoin). Attestation : 342 tests sous sanitizers, avertissements en erreurs, trois `TZ`, dont 12 nouveaux sur un appareil simulé (`tests/fake_device.hpp`) ; sept défauts introduits, six attrapés par les tests, un par la compilation ; application construite dans le conteneur, non relancée à l'écran ; commit `dd63998`, CI 51563430600 verte sur les trois systèmes (macOS à la seconde tentative, faute de runner). Aucun catalogue de système encore : P58, P62, P63.
+9.2 🔶 [P58] Linux, montages GVFS — trouver les téléphones et appareils photo déjà montés, les lire sans les traiter comme un disque
 9.3 ⬜ [P59] Fenêtre — choisir un appareil comme source, le reprendre au lancement
 9.4 ⬜ [P60] Attendre et reprendre — appareil mémorisé absent, débranchement pendant l'analyse ou le transfert, bouton Abandonner
 9.5 ⬜ [P61] Lectures économes — mesurer les octets demandés ; régler le RAW lu en entier par Exiv2, le coût des doublons et des vignettes

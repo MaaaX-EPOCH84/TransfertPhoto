@@ -71,6 +71,9 @@ add_executable(transfertphoto_tests
     video_samples.hpp
     visual_fingerprint_test.cpp
     webp_image_test.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(transfertphoto_tests PRIVATE gvfs_devices_test.cpp)
+endif()
 target_link_libraries(transfertphoto_tests PRIVATE
     transfertphoto::core
     transfertphoto::exiv2

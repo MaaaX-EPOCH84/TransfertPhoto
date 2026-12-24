@@ -88,6 +88,11 @@ target_link_libraries(transfertphoto_core
     PRIVATE transfertphoto::xxhash transfertphoto::webp transfertphoto::heif transfertphoto::ffmpeg
             transfertphoto_warnings)
 
+# Les appareils montés par GVFS n'existent que sous Linux.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(transfertphoto_core PRIVATE gvfs_devices.cpp gvfs_devices.hpp)
+endif()
+
 # La corbeille : Foundation sous macOS (un fichier Objective-C++), le shell
 # et COM sous Windows ; sous Linux, rien à lier.
 if(APPLE)
