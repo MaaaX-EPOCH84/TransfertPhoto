@@ -3,7 +3,6 @@
 #include "text.hpp"
 
 #include "core/media_format.hpp"
-#include "core/trash.hpp"
 
 #include <wx/button.h>
 #include <wx/dialog.h>
@@ -106,7 +105,7 @@ struct Composition {
 };
 
 Composition compose(const TransferSession& session, const TransferPlan& plan, const TransferOptions& options,
-                    const std::filesystem::path& source_root, const std::filesystem::path& destination_root)
+                    const Source& source, const Source& destination)
 {
     const auto& analysis = session.analysis();
     const bool moving = options.mode == TransferMode::move;
@@ -114,8 +113,8 @@ Composition compose(const TransferSession& session, const TransferPlan& plan, co
     Composition result;
     const auto deletions = planned_deletions(plan, options);
     // Une suppression sur un volume sans corbeille est définitive.
-    const bool source_permanent = deletions.source > 0 && !volume_has_trash(source_root);
-    const bool destination_permanent = deletions.destination > 0 && !volume_has_trash(destination_root);
+    const bool source_permanent = deletions.source > 0 && !source.has_trash();
+    const bool destination_permanent = deletions.destination > 0 && !destination.has_trash();
     result.source_permanent = source_permanent;
     result.destination_permanent = destination_permanent;
     result.permanent_count =
@@ -259,14 +258,13 @@ Composition compose(const TransferSession& session, const TransferPlan& plan, co
 } // namespace
 
 std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& session, const TransferPlan& plan,
-                                 const std::filesystem::path& source_root,
-                                 const std::filesystem::path& destination_root)
+                                 const Source& source, const Source& destination)
 {
     auto options = session.options();
     const bool moving = options.mode == TransferMode::move;
     // Rien de mémorisé : on repart de « laisser » à chaque récapitulatif.
     options.trash_set_aside = false;
-    auto composition = compose(session, plan, options, source_root, destination_root);
+    auto composition = compose(session, plan, options, source, destination);
 
     wxDialog dialog(parent, wxID_ANY, fr("Récapitulatif"), wxDefaultPosition, wxDefaultSize,
                     wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
@@ -328,7 +326,7 @@ std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& sessio
 
     const auto on_choice = [&](wxCommandEvent&) {
         options.trash_set_aside = trash->GetValue();
-        composition = compose(session, plan, options, source_root, destination_root);
+        composition = compose(session, plan, options, source, destination);
         summary->SetLabel(composition.summary);
         list->set_rows(composition.rows);
         show_blocker();

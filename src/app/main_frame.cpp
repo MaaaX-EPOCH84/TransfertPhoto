@@ -303,7 +303,6 @@ void MainFrame::on_analyse(wxCommandEvent&)
     session_.reset();
     source_ = std::make_unique<DirectorySource>(source_path);
     destination_ = std::make_unique<DirectorySource>(destination_path);
-    source_root_ = source_path;
     destination_root_ = destination_path;
     summary_->SetLabel({});
     selection_->SetLabel({});
@@ -668,7 +667,7 @@ void MainFrame::on_transfer(wxCommandEvent&)
     // grille les montre : ce qui en est écarté est ce qui y est décoché.
     session_->set_series(series_);
     const auto plan = session_->plan();
-    const auto launch = show_recap(this, *session_, plan, source_root_, destination_root_);
+    const auto launch = show_recap(this, *session_, plan, *source_, *destination_);
     if (!launch) {
         phase_->SetLabel(fr("Transfert pas lancé : Transférer… y revient."));
         return;

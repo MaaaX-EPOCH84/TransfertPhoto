@@ -92,7 +92,6 @@ private:
     // transfert qui suivra.
     std::unique_ptr<DirectorySource> source_;
     std::unique_ptr<DirectorySource> destination_;
-    std::filesystem::path source_root_;
     std::filesystem::path destination_root_;
     // Le transfert de cette analyse est fait : il faut la refaire.
     bool transferred_ = false;

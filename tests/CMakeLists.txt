@@ -28,6 +28,7 @@ add_executable(transfertphoto_tests
     dating_test.cpp
     destination_path_test.cpp
     destination_test.cpp
+    device_test.cpp
     duplicate_decisions_test.cpp
     duplicate_situations_test.cpp
     duplicates_end_to_end_test.cpp
@@ -38,6 +39,7 @@ add_executable(transfertphoto_tests
     exiv2_test.cpp
     failing_source.hpp
     fake_deleter.hpp
+    fake_device.hpp
     ffmpeg_test.cpp
     file_hash_test.cpp
     heif_image_test.cpp

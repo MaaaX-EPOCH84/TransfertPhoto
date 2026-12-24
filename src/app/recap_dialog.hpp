@@ -1,8 +1,8 @@
 #pragma once
 
 #include "core/session.hpp"
+#include "core/source.hpp"
 
-#include <filesystem>
 #include <optional>
 
 class wxWindow;
@@ -24,7 +24,7 @@ struct Launch {
 // déplacement, s'il y a des photos écartées des séries, on y choisit de les
 // laisser sur la source (par défaut) ou de les mettre à la corbeille.
 [[nodiscard]] std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& session,
-                                               const TransferPlan& plan, const std::filesystem::path& source_root,
-                                               const std::filesystem::path& destination_root);
+                                               const TransferPlan& plan, const Source& source,
+                                               const Source& destination);
 
 } // namespace transfertphoto::app

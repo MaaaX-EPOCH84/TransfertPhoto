@@ -14,6 +14,7 @@ add_library(transfertphoto_core STATIC
     destination.hpp
     destination_path.cpp
     destination_path.hpp
+    device.hpp
     duplicate_decisions.cpp
     duplicate_decisions.hpp
     duplicate_situations.cpp

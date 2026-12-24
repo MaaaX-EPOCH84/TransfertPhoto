@@ -29,6 +29,9 @@ public:
     [[nodiscard]] std::optional<std::filesystem::path>
     local_path(std::string_view relative_path) const override;
 
+    [[nodiscard]] bool has_trash() const override;
+    [[nodiscard]] std::error_code remove_permanently(std::string_view relative_path) override;
+
 private:
     std::filesystem::path root_;
 };

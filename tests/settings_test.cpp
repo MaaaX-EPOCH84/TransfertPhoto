@@ -28,6 +28,19 @@ TEST_CASE("les reglages se relisent tels qu'ils ont ete ecrits")
     CHECK(parse_settings(serialize_settings(settings)) == settings);
 }
 
+TEST_CASE("l'appareil choisi se retrouve par son identite, a cote du dossier")
+{
+    Settings settings;
+    settings.source = "/media/max/EOS_DIGITAL";
+    settings.source_device = DeviceInfo{"serie=00%0A8\n1", "iPhone de Zoé"};
+    CHECK(parse_settings(serialize_settings(settings)) == settings);
+
+    CHECK_FALSE(parse_settings(serialize_settings(Settings{})).source_device);
+    // Un nom sans identité ne désigne rien ; une identité sans nom suffit.
+    CHECK_FALSE(parse_settings("appareil_nom=Pixel\n").source_device);
+    CHECK(parse_settings("appareil=abc\n").source_device == DeviceInfo{"abc", ""});
+}
+
 TEST_CASE("chaque cran des series se relit tel qu'il a ete ecrit")
 {
     for (const auto strictness : {SeriesStrictness::strict, SeriesStrictness::normal, SeriesStrictness::wide}) {

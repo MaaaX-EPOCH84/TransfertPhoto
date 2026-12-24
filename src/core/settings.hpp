@@ -1,9 +1,11 @@
 #pragma once
 
+#include "core/device.hpp"
 #include "core/duplicate_decisions.hpp"
 #include "core/series.hpp"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -14,6 +16,9 @@ namespace transfertphoto {
 // pas : il ne vaut que pour le transfert en cours.
 struct Settings {
     std::string source;      // UTF-8 ; vide si rien n'a encore été choisi
+    // L'appareil choisi comme source, à la place du dossier. Le dossier reste
+    // gardé à côté.
+    std::optional<DeviceInfo> source_device;
     std::string destination; // UTF-8
     TransferMode mode = TransferMode::copy;
     bool sort_by_date = true;

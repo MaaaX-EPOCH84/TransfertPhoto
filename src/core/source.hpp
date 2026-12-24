@@ -93,6 +93,20 @@ public:
     {
         return std::nullopt;
     }
+
+    // Vrai si un fichier supprimé ici va à la corbeille du système ; faux si
+    // la suppression est définitive, et demande donc la double confirmation.
+    // Un téléphone ou un appareil photo n'a pas de corbeille.
+    [[nodiscard]] virtual bool has_trash() const { return false; }
+
+    // Supprime un fichier pour de bon, sans corbeille. Une source qui ne le
+    // permet pas rend std::errc::operation_not_supported et ne touche à rien.
+    // Ne pas l'appeler directement : delete_from_source() (deleter.hpp) passe
+    // par la corbeille quand il y en a une et vérifie la confirmation.
+    [[nodiscard]] virtual std::error_code remove_permanently(std::string_view /*relative_path*/)
+    {
+        return std::make_error_code(std::errc::operation_not_supported);
+    }
 };
 
 } // namespace transfertphoto

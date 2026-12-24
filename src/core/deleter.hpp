@@ -1,8 +1,10 @@
 #pragma once
 
+#include "core/source.hpp"
 #include "core/trash.hpp"
 
 #include <filesystem>
+#include <string_view>
 #include <system_error>
 
 namespace transfertphoto {
@@ -36,7 +38,7 @@ enum class DeletionOutcome {
     trashed,
     deleted,       // définitivement, après la double confirmation
     no_trash,      // volume sans corbeille et suppression définitive non confirmée : gardé
-    unsupported,   // la source n'a pas de chemin local (un appareil, en E9) : gardé
+    unsupported,   // la source ne permet pas de supprimer (certains appareils) : gardé
     failed,        // la corbeille ou la suppression a échoué : gardé
 };
 
@@ -44,5 +46,11 @@ enum class DeletionOutcome {
 // a pas et que la suppression définitive a été confirmée.
 [[nodiscard]] DeletionOutcome delete_file(Deleter& deleter, const std::filesystem::path& file,
                                           bool permanent_deletion_confirmed, std::error_code& error);
+
+// Supprime un fichier d'une source. Un dossier de cette machine passe par le
+// deleter, comme ci-dessus. Un appareil, qui n'a ni chemin local ni corbeille,
+// supprime lui-même, définitivement, et seulement si c'est confirmé.
+[[nodiscard]] DeletionOutcome delete_from_source(Deleter& deleter, Source& source, std::string_view relative_path,
+                                                 bool permanent_deletion_confirmed, std::error_code& error);
 
 } // namespace transfertphoto

@@ -56,12 +56,8 @@ CleanupReport clean_duplicates(Source& source, const Inventory& source_inventory
             return false;
         }
         entry.outcome = CleanupEntry::Outcome::removed;
-        const auto local = side_source(entry.media.side).local_path(doomed.relative_path);
-        if (!local) {
-            entry.deletion = DeletionOutcome::unsupported;
-            return true;
-        }
-        entry.deletion = delete_file(deleter, *local, permanent_deletion_confirmed, entry.error);
+        entry.deletion = delete_from_source(deleter, side_source(entry.media.side), doomed.relative_path,
+                                            permanent_deletion_confirmed, entry.error);
         return true;
     };
 

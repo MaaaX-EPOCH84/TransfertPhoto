@@ -1,5 +1,7 @@
 #include "core/directory_source.hpp"
 
+#include "core/trash.hpp"
+
 #include <fstream>
 #include <ios>
 #include <utility>
@@ -175,6 +177,16 @@ ScanResult DirectorySource::scan(const std::function<void(const SourceEntry&)>& 
 std::optional<fs::path> DirectorySource::local_path(std::string_view relative_path) const
 {
     return root_ / from_utf8(relative_path);
+}
+
+bool DirectorySource::has_trash() const
+{
+    return volume_has_trash(root_);
+}
+
+std::error_code DirectorySource::remove_permanently(std::string_view relative_path)
+{
+    return delete_permanently(root_ / from_utf8(relative_path));
 }
 
 std::size_t DirectorySource::read_range(std::string_view relative_path,

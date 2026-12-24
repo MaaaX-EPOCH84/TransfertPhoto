@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -102,6 +103,10 @@ std::string serialize_settings(const Settings& settings)
 {
     std::string text = "# TransfertPhoto — réglages repris au lancement suivant\n";
     text += "source=" + encode(settings.source) + "\n";
+    if (settings.source_device) {
+        text += "appareil=" + encode(settings.source_device->id) + "\n";
+        text += "appareil_nom=" + encode(settings.source_device->name) + "\n";
+    }
     text += "destination=" + encode(settings.destination) + "\n";
     text += std::string("mode=") + (settings.mode == TransferMode::move ? "deplacement" : "copie") + "\n";
     text += "classement=" + std::string(yes_no(settings.sort_by_date)) + "\n";
@@ -113,6 +118,7 @@ std::string serialize_settings(const Settings& settings)
 Settings parse_settings(std::string_view text)
 {
     Settings settings;
+    DeviceInfo device;
     while (!text.empty()) {
         const auto end = text.find('\n');
         std::string_view line = text.substr(0, end);
@@ -128,6 +134,10 @@ Settings parse_settings(std::string_view text)
         const auto value = line.substr(equal + 1);
         if (key == "source") {
             settings.source = decode(value);
+        } else if (key == "appareil") {
+            device.id = decode(value);
+        } else if (key == "appareil_nom") {
+            device.name = decode(value);
         } else if (key == "destination") {
             settings.destination = decode(value);
         } else if (key == "mode") {
@@ -147,6 +157,9 @@ Settings parse_settings(std::string_view text)
                     settings.series = strictness;
         }
     }
+    // Un nom seul ne désigne aucun appareil.
+    if (!device.id.empty())
+        settings.source_device = std::move(device);
     return settings;
 }
 

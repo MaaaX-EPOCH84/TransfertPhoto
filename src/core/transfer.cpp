@@ -167,13 +167,9 @@ TransferReport run_transfer(const TransferRequest& request, std::stop_token stop
         // En déplacement, l'original ne part qu'avec tout son groupe arrivé.
         if (move && all_arrived(transfer, verify)) {
             const auto remove_original = [&](CopiedFile& file) {
-                const auto local = request.source.local_path(file.source_path);
-                if (!local) {
-                    file.source_deletion = DeletionOutcome::unsupported;
-                    return;
-                }
                 file.source_deletion =
-                    delete_file(request.deleter, *local, request.permanent_deletion_confirmed, file.deletion_error);
+                    delete_from_source(request.deleter, request.source, file.source_path,
+                                       request.permanent_deletion_confirmed, file.deletion_error);
             };
             remove_original(transfer.media);
             for (auto& companion : transfer.companions)
@@ -205,12 +201,8 @@ TransferReport run_transfer(const TransferRequest& request, std::stop_token stop
             const auto& item = request.source_inventory.media[index];
             const auto remove = [&](SetAsideEntry& entry, const std::string& relative_path) {
                 entry.outcome = SetAsideEntry::Outcome::removed;
-                const auto local = request.source.local_path(relative_path);
-                if (!local) {
-                    entry.deletion = DeletionOutcome::unsupported;
-                    return;
-                }
-                entry.deletion = delete_file(request.deleter, *local, request.permanent_deletion_confirmed, entry.error);
+                entry.deletion = delete_from_source(request.deleter, request.source, relative_path,
+                                                    request.permanent_deletion_confirmed, entry.error);
             };
             SetAsideEntry media_entry;
             media_entry.media_index = index;
