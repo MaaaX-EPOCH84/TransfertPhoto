@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/device.hpp"
 #include "core/directory_source.hpp"
 #include "core/session.hpp"
 #include "core/settings.hpp"
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -60,7 +62,10 @@ private:
     void start_transfer(const TransferPlan& plan, const Launch& launch);
     void show_transfer_progress(const TransferProgress& progress);
     void show_transfer_result(const TransferPlan& plan, const TransferRun& run);
-    void choose_folder(wxTextCtrl* field, const wxString& title);
+    bool choose_folder(wxTextCtrl* field, const wxString& title, const wxString& start);
+    void choose_source();
+    void use_source_folder(const wxString& folder);
+    void use_source_device(const DeviceInfo& device);
 
     [[nodiscard]] Settings settings() const;
     void apply(const Settings& settings);
@@ -70,6 +75,14 @@ private:
     // ses traductions ici.
     wxTextCtrl* source_picker_ = nullptr;
     wxTextCtrl* destination_picker_ = nullptr;
+
+    // Les appareils du système, rien là où ils ne sont pas gérés. Quand l'un
+    // d'eux est la source, le champ montre son nom et ne se modifie pas ; le
+    // dernier dossier choisi reste de côté, pour y revenir.
+    std::unique_ptr<DeviceCatalog> devices_ = system_device_catalog();
+    std::optional<DeviceInfo> source_device_;
+    wxString source_folder_;
+
     wxButton* source_button_ = nullptr;
     wxButton* destination_button_ = nullptr;
     wxRadioButton* copy_ = nullptr;
@@ -90,7 +103,9 @@ private:
 
     // La source et la destination de la dernière analyse, gardées pour le
     // transfert qui suivra.
-    std::unique_ptr<DirectorySource> source_;
+    std::unique_ptr<Source> source_;
+    // Son nom au journal : le champ peut changer entre l'analyse et le transfert.
+    std::string source_name_;
     std::unique_ptr<DirectorySource> destination_;
     std::filesystem::path destination_root_;
     // Le transfert de cette analyse est fait : il faut la refaire.

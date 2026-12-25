@@ -233,3 +233,12 @@ TEST_CASE("un dossier local supprime pour de bon quand on le lui demande")
     CHECK_FALSE(fs::exists(root.path() / "a.jpg"));
     CHECK(source.remove_permanently("a.jpg"));
 }
+
+TEST_CASE("le catalogue du systeme n'existe que la ou les appareils sont geres")
+{
+#ifdef __linux__
+    CHECK(system_device_catalog() != nullptr);
+#else
+    CHECK(system_device_catalog() == nullptr);
+#endif
+}

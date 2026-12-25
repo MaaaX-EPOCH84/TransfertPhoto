@@ -348,7 +348,7 @@ std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& sessio
                              : source_permanent                       ? fr("La source n'a pas")
                                                                       : fr("La destination n'a pas");
             wxString first;
-            first << where << fr(" de corbeille (carte mémoire, clé, partage réseau…).\n\n")
+            first << where << fr(" de corbeille (téléphone, carte mémoire, clé, partage réseau…).\n\n")
                   << count_text(permanent_count, "fichier y sera supprimé", "fichiers y seront supprimés")
                   << fr(" définitivement, sans retour possible.");
             if (moving && source_permanent)

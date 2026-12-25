@@ -20,6 +20,7 @@
 #include <wx/choice.h>
 #include <wx/dirdlg.h>
 #include <wx/gauge.h>
+#include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
 #include <wx/radiobut.h>
@@ -180,10 +181,9 @@ MainFrame::MainFrame()
     });
     transfer_->Bind(wxEVT_BUTTON, &MainFrame::on_transfer, this);
     series_button_->Bind(wxEVT_BUTTON, &MainFrame::on_series, this);
-    source_button_->Bind(wxEVT_BUTTON,
-                         [this](wxCommandEvent&) { choose_folder(source_picker_, fr("Choisir la source")); });
+    source_button_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { choose_source(); });
     destination_button_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-        choose_folder(destination_picker_, fr("Choisir la destination"));
+        choose_folder(destination_picker_, fr("Choisir la destination"), destination_picker_->GetValue());
     });
     analyse_->Bind(wxEVT_BUTTON, &MainFrame::on_analyse, this);
     stop_->Bind(wxEVT_BUTTON, &MainFrame::on_stop, this);
@@ -208,7 +208,8 @@ MainFrame::~MainFrame()
 Settings MainFrame::settings() const
 {
     Settings settings;
-    settings.source = utf8(source_picker_->GetValue());
+    settings.source = utf8(source_device_ ? source_folder_ : source_picker_->GetValue());
+    settings.source_device = source_device_;
     settings.destination = utf8(destination_picker_->GetValue());
     settings.mode = move_->GetValue() ? TransferMode::move : TransferMode::copy;
     settings.sort_by_date = sort_by_date_->GetValue();
@@ -219,7 +220,9 @@ Settings MainFrame::settings() const
 
 void MainFrame::apply(const Settings& settings)
 {
-    source_picker_->SetValue(wxString::FromUTF8(settings.source));
+    use_source_folder(wxString::FromUTF8(settings.source));
+    if (devices_ && settings.source_device)
+        use_source_device(*settings.source_device);
     destination_picker_->SetValue(wxString::FromUTF8(settings.destination));
     move_->SetValue(settings.mode == TransferMode::move);
     copy_->SetValue(settings.mode == TransferMode::copy);
@@ -282,15 +285,15 @@ void MainFrame::set_running(bool running)
 
 void MainFrame::on_analyse(wxCommandEvent&)
 {
-    const auto source_path = to_path(source_picker_->GetValue());
+    const auto source_path = source_device_ ? std::filesystem::path() : to_path(source_picker_->GetValue());
     const auto destination_path = to_path(destination_picker_->GetValue());
-    if (source_path.empty() || destination_path.empty()) {
+    if ((source_path.empty() && !source_device_) || destination_path.empty()) {
         wxMessageBox(fr("Choisissez une source et une destination."), fr("TransfertPhoto"), wxOK | wxICON_INFORMATION,
                      this);
         return;
     }
     std::error_code error;
-    if (std::filesystem::equivalent(source_path, destination_path, error)) {
+    if (!source_device_ && std::filesystem::equivalent(source_path, destination_path, error)) {
         wxMessageBox(fr("La source et la destination sont le même dossier."), fr("TransfertPhoto"),
                      wxOK | wxICON_WARNING, this);
         return;
@@ -301,7 +304,11 @@ void MainFrame::on_analyse(wxCommandEvent&)
     forget_series();
     grid_->set_items({});
     session_.reset();
-    source_ = std::make_unique<DirectorySource>(source_path);
+    if (source_device_)
+        source_ = devices_->open(*source_device_);
+    else
+        source_ = std::make_unique<DirectorySource>(source_path);
+    source_name_ = utf8(source_picker_->GetValue());
     destination_ = std::make_unique<DirectorySource>(destination_path);
     destination_root_ = destination_path;
     summary_->SetLabel({});
@@ -327,11 +334,67 @@ void MainFrame::on_analyse(wxCommandEvent&)
     });
 }
 
-void MainFrame::choose_folder(wxTextCtrl* field, const wxString& title)
+bool MainFrame::choose_folder(wxTextCtrl* field, const wxString& title, const wxString& start)
 {
-    wxDirDialog dialog(this, title, field->GetValue(), wxDD_DEFAULT_STYLE);
-    if (dialog.ShowModal() == wxID_OK)
-        field->SetValue(dialog.GetPath());
+    wxDirDialog dialog(this, title, start, wxDD_DEFAULT_STYLE);
+    if (dialog.ShowModal() != wxID_OK)
+        return false;
+    field->SetValue(dialog.GetPath());
+    return true;
+}
+
+void MainFrame::choose_source()
+{
+    const auto choose_source_folder = [this] {
+        const auto start = source_device_ ? source_folder_ : source_picker_->GetValue();
+        if (choose_folder(source_picker_, fr("Choisir la source"), start))
+            use_source_folder(source_picker_->GetValue());
+    };
+    if (!devices_) {
+        choose_source_folder();
+        return;
+    }
+
+    // Les appareils se relisent à chaque ouverture : un téléphone branché
+    // entre-temps y est.
+    const auto devices = devices_->connected();
+    constexpr int folder_id = wxID_HIGHEST + 1;
+    constexpr int first_device_id = folder_id + 1;
+    wxMenu menu;
+    menu.Append(folder_id, fr("Un dossier…"));
+    menu.AppendSeparator();
+    if (devices.empty())
+        menu.Append(wxID_ANY, fr("Aucun téléphone ni appareil photo branché"))->Enable(false);
+    for (std::size_t i = 0; i < devices.size(); ++i) {
+        const int id = first_device_id + static_cast<int>(i);
+        menu.AppendCheckItem(id, wxControl::EscapeMnemonics(fr(devices[i].name)));
+        menu.Check(id, source_device_ && source_device_->id == devices[i].id);
+    }
+    const auto below = source_button_->GetPosition() + wxPoint(0, source_button_->GetSize().GetHeight());
+    const int chosen = source_button_->GetParent()->GetPopupMenuSelectionFromUser(menu, below);
+    if (chosen == folder_id)
+        choose_source_folder();
+    else if (chosen >= first_device_id)
+        use_source_device(devices.at(static_cast<std::size_t>(chosen - first_device_id)));
+}
+
+void MainFrame::use_source_folder(const wxString& folder)
+{
+    source_device_.reset();
+    source_folder_ = folder;
+    source_picker_->SetValue(folder);
+    source_picker_->SetEditable(true);
+    source_picker_->UnsetToolTip();
+}
+
+void MainFrame::use_source_device(const DeviceInfo& device)
+{
+    if (!source_device_)
+        source_folder_ = source_picker_->GetValue();
+    source_device_ = device;
+    source_picker_->SetValue(fr(device.name));
+    source_picker_->SetEditable(false);
+    source_picker_->SetToolTip(fr("Téléphone ou appareil photo. Pour revenir à un dossier : Choisir…"));
 }
 
 void MainFrame::on_stop(wxCommandEvent&)
@@ -379,8 +442,14 @@ void MainFrame::show_analysis(Analysis analysis)
         phase_->SetLabel(fr("Analyse arrêtée."));
         return;
     case ScanOutcome::source_unavailable:
-        phase_->SetLabel(analysis.destination_lost ? fr("La destination a disparu pendant l'analyse.")
-                                                   : fr("La source n'est pas disponible."));
+        if (analysis.destination_lost)
+            phase_->SetLabel(fr("La destination a disparu pendant l'analyse."));
+        else if (source_device_)
+            phase_->SetLabel(fr("« ") + fr(source_device_->name)
+                             + fr(" » n'est pas accessible : vérifiez qu'il est branché, déverrouillé, "
+                                  "et que le bureau le montre."));
+        else
+            phase_->SetLabel(fr("La source n'est pas disponible."));
         return;
     case ScanOutcome::completed:
         break;
@@ -689,7 +758,7 @@ void MainFrame::start_transfer(const TransferPlan& plan, const Launch& launch)
 
     auto shared_plan = std::make_shared<const TransferPlan>(plan);
     worker_ = std::jthread([this, shared_plan, confirmed = launch.permanent_deletion_confirmed,
-                            source_name = utf8(source_picker_->GetValue()), started = now()](std::stop_token stop) {
+                            source_name = source_name_, started = now()](std::stop_token stop) {
         SystemDeleter deleter;
         auto last = std::chrono::steady_clock::now() - std::chrono::seconds(1);
         auto run = carry_out(*session_, *shared_plan, *source_, *destination_, destination_root_, source_name, started,

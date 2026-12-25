@@ -39,4 +39,8 @@ public:
     [[nodiscard]] virtual std::unique_ptr<Source> open(const DeviceInfo& device) = 0;
 };
 
+// Le catalogue de ce système, ou rien là où les appareils ne sont pas encore
+// gérés : seuls les dossiers y servent de source.
+[[nodiscard]] std::unique_ptr<DeviceCatalog> system_device_catalog();
+
 } // namespace transfertphoto
