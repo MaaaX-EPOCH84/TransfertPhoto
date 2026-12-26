@@ -236,7 +236,7 @@ TEST_CASE("un dossier local supprime pour de bon quand on le lui demande")
 
 TEST_CASE("le catalogue du systeme n'existe que la ou les appareils sont geres")
 {
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
     CHECK(system_device_catalog() != nullptr);
 #else
     CHECK(system_device_catalog() == nullptr);
