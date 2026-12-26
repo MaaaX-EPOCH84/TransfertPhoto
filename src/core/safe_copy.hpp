@@ -39,6 +39,7 @@ struct CopyResult {
         changed,       // la source n'a plus la taille relevée à l'inventaire
         verify_failed, // la copie relue ne concorde pas ; elle a été effacée
         interrupted,
+        source_returned, // la source est partie puis revenue pendant la lecture : rien de gardé, à recopier
     };
     Outcome outcome = Outcome::copied;
     std::error_code error;

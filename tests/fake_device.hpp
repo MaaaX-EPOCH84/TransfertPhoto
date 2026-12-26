@@ -10,9 +10,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -27,6 +29,10 @@ struct FakeDevice {
     bool can_delete = true;
     std::error_code deletion_failure; // rendue par toute suppression
     std::vector<std::string> deleted;
+    // Appelées avant chaque lecture et chaque suppression, pour débrancher
+    // l'appareil au moment voulu.
+    std::function<void(std::string_view path, std::uint64_t offset)> on_read;
+    std::function<void(std::string_view path)> on_remove;
 };
 
 class FakeDeviceSource final : public transfertphoto::Source {
@@ -57,6 +63,8 @@ public:
     std::size_t read_range(std::string_view relative_path, std::uint64_t offset, std::span<std::byte> buffer,
                            std::error_code& error) override
     {
+        if (device_ && device_->on_read)
+            device_->on_read(relative_path, offset);
         error = is_available() ? std::error_code() : std::make_error_code(std::errc::no_such_device);
         if (error)
             return 0;
@@ -78,6 +86,8 @@ public:
 
     std::error_code remove_permanently(std::string_view relative_path) override
     {
+        if (device_ && device_->on_remove)
+            device_->on_remove(relative_path);
         if (!is_available())
             return std::make_error_code(std::errc::no_such_device);
         if (!device_->can_delete)

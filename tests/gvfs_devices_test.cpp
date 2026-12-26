@@ -2,6 +2,7 @@
 
 #include "core/deleter.hpp"
 #include "core/inventory.hpp"
+#include "core/patient_source.hpp"
 #include "fake_deleter.hpp"
 #include "test_files.hpp"
 
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <unistd.h>
@@ -231,6 +233,29 @@ TEST_CASE("gvfs : debranche pendant le parcours, la perte est dite")
     const auto source = desk.catalog.open({pixel, "Pixel"});
     const auto result = source->scan([&](const SourceEntry&) { fs::remove_all(root); }, {});
     CHECK(result.outcome == ScanOutcome::source_unavailable);
+}
+
+TEST_CASE("gvfs : un montage vide est un telephone verrouille, donc absent, jusqu'a ce qu'il se remplisse")
+{
+    Desk desk;
+    desk.mount(pixel);
+    const auto source = desk.catalog.open({pixel, "Pixel"});
+    CHECK_FALSE(source->is_available());
+    CHECK(paths(*source, ScanOutcome::source_unavailable).empty());
+    std::array<std::byte, 8> buffer{};
+    std::error_code error;
+    CHECK(source->read_range("Interne/DCIM/a.jpg", 0, buffer, error) == 0);
+    CHECK(error == std::errc::no_such_device);
+    CHECK(source->remove_permanently("Interne/DCIM/a.jpg") == std::errc::no_such_device);
+
+    PatientSource patient(
+        *source, {},
+        [&](bool waiting) {
+            if (waiting)
+                write_file(desk.mounts / pixel / "Interne/DCIM/a.jpg", "a");
+        },
+        {std::chrono::milliseconds(1), std::chrono::milliseconds(5)});
+    CHECK(paths(patient) == Strings{"Interne/DCIM/a.jpg"});
 }
 
 TEST_CASE("gvfs : un parcours arrete s'arrete")

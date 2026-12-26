@@ -55,6 +55,8 @@ std::string copy_text(const CopiedFile& file)
         return "échec : la copie relue ne concordait pas, elle a été effacée";
     case CopyResult::Outcome::interrupted:
         return "interrompu";
+    case CopyResult::Outcome::source_returned:
+        return "échec : la source s'est absentée pendant la copie";
     }
     return "?";
 }
@@ -72,6 +74,8 @@ std::string deletion_text(DeletionOutcome outcome, const std::error_code& error)
         return "gardé : suppression impossible sur cet appareil";
     case DeletionOutcome::failed:
         return with_error("gardé : la suppression a échoué", error);
+    case DeletionOutcome::unconfirmed:
+        return "gardé : ce n'est peut-être plus le fichier analysé";
     }
     return "?";
 }

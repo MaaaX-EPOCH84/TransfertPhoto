@@ -77,6 +77,9 @@ wxString copy_text(const CopiedFile& file)
     case CopyResult::Outcome::interrupted:
         text = fr("arrêtée en cours de copie");
         break;
+    case CopyResult::Outcome::source_returned:
+        text = fr("la source s'est absentée pendant la copie");
+        break;
     }
     return with_error(text, file.error);
 }
@@ -94,6 +97,8 @@ wxString kept_text(DeletionOutcome outcome, const std::error_code& error)
         return fr("gardé : cette source ne permet pas de supprimer");
     case DeletionOutcome::failed:
         return with_error(fr("gardé : la suppression a échoué"), error);
+    case DeletionOutcome::unconfirmed:
+        return fr("gardé : ce n'est peut-être plus le fichier analysé");
     }
     return {};
 }
@@ -212,7 +217,8 @@ void show_result(wxWindow* parent, const TransferSession& session, const Transfe
                      "reconnu.");
         break;
     case ScanOutcome::source_unavailable:
-        heading = fr("La source ou la destination a disparu pendant le transfert.");
+        heading = fr("Transfert interrompu : la source n'est plus là. Pour finir, la rebrancher, puis analyser et "
+                     "transférer de nouveau : ce qui est arrivé sera reconnu.");
         break;
     }
 

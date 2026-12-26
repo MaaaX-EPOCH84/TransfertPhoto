@@ -197,7 +197,17 @@ public:
 
     std::string display_name() const override { return name_; }
 
-    bool is_available() const override { return !mount_.empty() && files_.is_available(); }
+    // Un téléphone verrouillé, ou branché pour la seule charge, garde un montage
+    // vide, sans erreur (GVFS 1.54, gvfsbackendmtp.c) : c'est un appareil
+    // absent, pas un appareil sans photo.
+    bool is_available() const override
+    {
+        if (!is_mounted())
+            return false;
+        std::error_code error;
+        const fs::directory_iterator first(mount_, error);
+        return !error && first != fs::directory_iterator();
+    }
 
     ScanResult scan(const std::function<void(const SourceEntry&)>& on_entry, std::stop_token stop) override
     {
@@ -229,7 +239,7 @@ public:
     std::size_t read_range(std::string_view relative_path, std::uint64_t offset, std::span<std::byte> buffer,
                            std::error_code& error) override
     {
-        if (!is_available()) {
+        if (!is_mounted()) {
             error = no_such_device();
             return 0;
         }
@@ -241,7 +251,7 @@ public:
 
     std::error_code remove_permanently(std::string_view relative_path) override
     {
-        if (!is_available())
+        if (!is_mounted())
             return no_such_device();
         const auto error = files_.remove_permanently(relative_path);
         if (error && !is_available())
@@ -252,6 +262,10 @@ public:
     }
 
 private:
+    // Le montage existe : moins sûr que is_available(), mais sans rien demander
+    // à l'appareil. Suffit avant une lecture, dont l'échec fera regarder mieux.
+    bool is_mounted() const { return !mount_.empty() && files_.is_available(); }
+
     // Les dossiers DCIM, relatifs au montage : à la racine (iPhone), sinon dans
     // chaque mémoire (Android, appareil photo). À défaut, la racine elle-même.
     std::vector<std::string> photo_directories(ScanResult& result, const std::stop_token& stop) const

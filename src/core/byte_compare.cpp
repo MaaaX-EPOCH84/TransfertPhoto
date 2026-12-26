@@ -23,10 +23,8 @@ CompareResult with(Comparison outcome)
     return result;
 }
 
-} // namespace
-
-CompareResult compare_files(const FileToCompare& first, const FileToCompare& second, std::stop_token stop,
-                            const std::function<void(std::uint64_t)>& on_bytes)
+CompareResult compare_once(const FileToCompare& first, const FileToCompare& second, const std::stop_token& stop,
+                           const std::function<void(std::uint64_t)>& on_bytes)
 {
     if (first.size != second.size) {
         CompareResult result = with(Comparison::different);
@@ -76,6 +74,20 @@ CompareResult compare_files(const FileToCompare& first, const FileToCompare& sec
             return with(Comparison::changed);
     }
     return with(Comparison::identical);
+}
+
+} // namespace
+
+CompareResult compare_files(const FileToCompare& first, const FileToCompare& second, std::stop_token stop,
+                            const std::function<void(std::uint64_t)>& on_bytes)
+{
+    for (;;) {
+        const auto first_returns = first.source.return_count();
+        const auto second_returns = second.source.return_count();
+        const auto result = compare_once(first, second, stop, on_bytes);
+        if (first.source.return_count() == first_returns && second.source.return_count() == second_returns)
+            return result;
+    }
 }
 
 } // namespace transfertphoto

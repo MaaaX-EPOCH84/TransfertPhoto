@@ -11,6 +11,7 @@
 #include "core/deleter.hpp"
 #include "core/journal.hpp"
 #include "core/media_format.hpp"
+#include "core/patient_source.hpp"
 #include "core/series.hpp"
 #include "core/version.hpp"
 
@@ -194,14 +195,20 @@ MainFrame::MainFrame()
     Bind(wxEVT_CLOSE_WINDOW, &MainFrame::on_close, this);
     series_timer_.SetOwner(this);
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { refresh_series(); }, series_timer_.GetId());
+    device_timer_.SetOwner(this);
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { watch_device(); }, device_timer_.GetId());
 
     apply(load_settings(settings_file()));
     set_running(false);
+    watch_device();
+    if (devices_)
+        device_timer_.Start(1000);
 }
 
 MainFrame::~MainFrame()
 {
     series_timer_.Stop();
+    device_timer_.Stop();
     stop_worker();
 }
 
@@ -281,6 +288,15 @@ void MainFrame::set_running(bool running)
         update_options();
     if (!running)
         gauge_->SetValue(0);
+    set_stop_label(fr("Arrêter"));
+}
+
+void MainFrame::set_stop_label(const wxString& label)
+{
+    if (stop_->GetLabel() == label)
+        return;
+    stop_->SetLabel(label);
+    stop_->GetParent()->Layout();
 }
 
 void MainFrame::on_analyse(wxCommandEvent&)
@@ -309,6 +325,7 @@ void MainFrame::on_analyse(wxCommandEvent&)
     else
         source_ = std::make_unique<DirectorySource>(source_path);
     source_name_ = utf8(source_picker_->GetValue());
+    source_is_device_ = source_device_.has_value();
     destination_ = std::make_unique<DirectorySource>(destination_path);
     destination_root_ = destination_path;
     summary_->SetLabel({});
@@ -316,10 +333,17 @@ void MainFrame::on_analyse(wxCommandEvent&)
     transferred_ = false;
     set_running(true);
 
-    worker_ = std::jthread([this, destination_path, started = now()](std::stop_token stop) {
+    worker_ = std::jthread([this, destination_path, from_device = source_is_device_,
+                            started = now()](std::stop_token stop) {
         auto last = std::chrono::steady_clock::now() - std::chrono::seconds(1);
         std::optional<AnalysisPhase> last_phase;
-        auto analysis = analyse(*source_, *destination_, destination_path, started, stop,
+        // Un appareil absent ou débranché s'attend ; un dossier, non.
+        std::optional<PatientSource> patient;
+        Source& source = from_device ? patient.emplace(*source_, stop, [this](bool waiting) {
+            CallAfter([this, waiting] { show_waiting(waiting, false); });
+        })
+                                     : *source_;
+        auto analysis = analyse(source, *destination_, destination_path, started, stop,
                                 [&](const AnalysisProgress& progress) {
                                     // Une dizaine de mises à jour par seconde suffit à l'œil.
                                     const auto time = std::chrono::steady_clock::now();
@@ -381,6 +405,7 @@ void MainFrame::choose_source()
 void MainFrame::use_source_folder(const wxString& folder)
 {
     source_device_.reset();
+    forget_device_message();
     source_folder_ = folder;
     source_picker_->SetValue(folder);
     source_picker_->SetEditable(true);
@@ -392,9 +417,63 @@ void MainFrame::use_source_device(const DeviceInfo& device)
     if (!source_device_)
         source_folder_ = source_picker_->GetValue();
     source_device_ = device;
+    forget_device_message();
     source_picker_->SetValue(fr(device.name));
     source_picker_->SetEditable(false);
     source_picker_->SetToolTip(fr("Téléphone ou appareil photo. Pour revenir à un dossier : Choisir…"));
+}
+
+// Le travail en cours s'est arrêté sur un appareil absent, ou le retrouve.
+void MainFrame::show_waiting(bool waiting, bool transferring)
+{
+    if (!worker_.joinable())
+        return;
+    const auto name = fr("« ") + fr(source_name_) + fr(" »");
+    if (waiting) {
+        phase_->SetLabel(fr("En attente de ") + name + fr(" : branchez-le et déverrouillez-le. ")
+                         + (transferring ? fr("Le transfert") : fr("L'analyse"))
+                         + fr(" continuera dès qu'il sera là."));
+        set_stop_label(fr("Abandonner"));
+    } else {
+        phase_->SetLabel(name + fr(" est là : reprise…"));
+        set_stop_label(fr("Arrêter"));
+    }
+}
+
+// Passe par la liste des appareils, qui ne leur demande rien : dans le fil de la
+// fenêtre, un appareil lent à répondre la figerait.
+bool MainFrame::device_connected()
+{
+    const auto connected = devices_->connected();
+    // Un iPhone monté deux fois n'y est que sous une de ses deux identités.
+    return std::ranges::find(connected, source_device_->id, &DeviceInfo::id) != connected.end()
+           || devices_->open(*source_device_)->is_available();
+}
+
+// Tant que rien n'est analysé, dit si l'appareil choisi manque, et quand il
+// arrive.
+void MainFrame::watch_device()
+{
+    if (!devices_ || !source_device_ || session_ || worker_.joinable())
+        return;
+    const bool present = device_connected();
+    if (present == device_present_)
+        return;
+    const auto name = fr("« ") + fr(source_device_->name) + fr(" »");
+    if (!present)
+        phase_->SetLabel(name + fr(" n'est pas branché. Dès qu'il le sera, la fenêtre le dira ; "
+                                   "lancée d'ici là, l'analyse l'attendra."));
+    else if (device_present_)
+        phase_->SetLabel(name + fr(" est branché : Analyser quand vous voulez."));
+    device_present_ = present;
+}
+
+// La source a changé : ce qui était dit de l'appareil précédent ne vaut plus.
+void MainFrame::forget_device_message()
+{
+    if (device_present_ && !session_)
+        phase_->SetLabel({});
+    device_present_.reset();
 }
 
 void MainFrame::on_stop(wxCommandEvent&)
@@ -416,6 +495,7 @@ void MainFrame::on_close(wxCloseEvent&)
     stop_worker();
     thumbnails_.reset();
     series_timer_.Stop();
+    device_timer_.Stop();
     (void)save_settings(settings_file(), settings());
     Destroy();
 }
@@ -444,11 +524,13 @@ void MainFrame::show_analysis(Analysis analysis)
     case ScanOutcome::source_unavailable:
         if (analysis.destination_lost)
             phase_->SetLabel(fr("La destination a disparu pendant l'analyse."));
-        else if (source_device_)
-            phase_->SetLabel(fr("« ") + fr(source_device_->name)
-                             + fr(" » n'est pas accessible : vérifiez qu'il est branché, déverrouillé, "
-                                  "et que le bureau le montre."));
-        else
+        else if (source_is_device_) {
+            phase_->SetLabel(fr("Analyse abandonnée : « ") + fr(source_name_)
+                             + fr(" » n'est pas accessible. Il doit être branché, déverrouillé, et montré par le "
+                                  "bureau."));
+            // Ce message reste jusqu'à ce que l'appareil arrive.
+            device_present_ = device_connected();
+        } else
             phase_->SetLabel(fr("La source n'est pas disponible."));
         return;
     case ScanOutcome::completed:
@@ -565,7 +647,23 @@ void MainFrame::show_grid()
             CallAfter([this, index, thumbnail = std::move(thumbnail)]() mutable {
                 take_thumbnail(index, std::move(thumbnail));
             });
-        });
+        },
+        source_is_device_ ? std::function<void(bool)>([this](bool waiting) {
+            CallAfter([this, waiting] { show_thumbnails_waiting(waiting); });
+        })
+                          : std::function<void(bool)>());
+}
+
+// Les vignettes attendent elles aussi l'appareil. Ne se dit ni pendant une
+// analyse ou un transfert, qui ont leur propre message, ni après un transfert :
+// on débranche alors son téléphone, et c'est normal.
+void MainFrame::show_thumbnails_waiting(bool waiting)
+{
+    if (!session_ || transferred_ || worker_.joinable())
+        return;
+    const auto name = fr("« ") + fr(source_name_) + fr(" »");
+    phase_->SetLabel(waiting ? name + fr(" est débranché : les vignettes qui manquent attendent son retour.")
+                             : name + fr(" est de retour."));
 }
 
 void MainFrame::take_thumbnail(std::size_t index, Thumbnail thumbnail)
@@ -757,11 +855,18 @@ void MainFrame::start_transfer(const TransferPlan& plan, const Launch& launch)
     gauge_->SetValue(0);
 
     auto shared_plan = std::make_shared<const TransferPlan>(plan);
-    worker_ = std::jthread([this, shared_plan, confirmed = launch.permanent_deletion_confirmed,
-                            source_name = source_name_, started = now()](std::stop_token stop) {
+    worker_ = std::jthread([this, shared_plan, from_device = source_is_device_,
+                            confirmed = launch.permanent_deletion_confirmed, source_name = source_name_,
+                            started = now()](std::stop_token stop) {
         SystemDeleter deleter;
         auto last = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-        auto run = carry_out(*session_, *shared_plan, *source_, *destination_, destination_root_, source_name, started,
+        // Le téléphone débranché en cours de route s'attend, comme à l'analyse.
+        std::optional<PatientSource> patient;
+        Source& source = from_device ? patient.emplace(*source_, stop, [this](bool waiting) {
+            CallAfter([this, waiting] { show_waiting(waiting, true); });
+        })
+                                     : *source_;
+        auto run = carry_out(*session_, *shared_plan, source, *destination_, destination_root_, source_name, started,
                              journal_directory(), deleter, confirmed, stop, [&](const TransferProgress& progress) {
                                  // Une dizaine de mises à jour par seconde, et toujours la dernière.
                                  const auto time = std::chrono::steady_clock::now();
@@ -805,7 +910,9 @@ void MainFrame::show_transfer_result(const TransferPlan& plan, const TransferRun
         phase_->SetLabel(fr("Transfert arrêté. Pour le finir, Analyser de nouveau."));
         break;
     case ScanOutcome::source_unavailable:
-        phase_->SetLabel(fr("Transfert interrompu : la source ou la destination a disparu."));
+        phase_->SetLabel(source_is_device_ ? fr("Transfert abandonné : « ") + fr(source_name_)
+                                                 + fr(" » n'est pas revenu. Pour le finir, Analyser de nouveau.")
+                                           : fr("Transfert interrompu : la source a disparu."));
         break;
     }
     show_result(this, *session_, plan, run, destination_root_);

@@ -266,6 +266,11 @@ CopyResult copy_safely(const CopyRequest& request, std::stop_token stop,
     if (!state || XXH3_128bits_reset(state.get()) != XXH_OK)
         return failure(CopyResult::Outcome::write_failed, std::make_error_code(std::errc::not_enough_memory));
 
+    // Deux moitiés lues de part et d'autre d'une absence ne feraient pas
+    // forcément une photo, et la relecture n'y verrait rien.
+    const auto returns = request.source.return_count();
+    const auto came_back = [&] { return request.source.return_count() != returns; };
+
     // L'écriture dans un bloc à part : le fichier est fermé avant d'être
     // effacé, ce que Windows exige.
     const auto write_failure = [&]() -> std::optional<CopyResult> {
@@ -283,6 +288,8 @@ CopyResult copy_safely(const CopyRequest& request, std::stop_token stop,
                 request.source.read_range(request.relative_path, done, std::span(buffer.data(), count), error);
             if (error)
                 return failure(CopyResult::Outcome::read_failed, error);
+            if (came_back())
+                return failure(CopyResult::Outcome::source_returned);
             if (read == 0)
                 return failure(CopyResult::Outcome::changed);
             (void)XXH3_128bits_update(state.get(), buffer.data(), read);
@@ -294,10 +301,13 @@ CopyResult copy_safely(const CopyRequest& request, std::stop_token stop,
         }
         // Un octet de plus que prévu : l'original a grandi depuis l'inventaire.
         std::byte probe{};
-        if (request.source.read_range(request.relative_path, request.size, std::span(&probe, 1), error) != 0)
-            return failure(CopyResult::Outcome::changed);
+        const auto extra = request.source.read_range(request.relative_path, request.size, std::span(&probe, 1), error);
         if (error)
             return failure(CopyResult::Outcome::read_failed, error);
+        if (came_back())
+            return failure(CopyResult::Outcome::source_returned);
+        if (extra != 0)
+            return failure(CopyResult::Outcome::changed);
         if (!output.sync_and_close(error))
             return failure(CopyResult::Outcome::write_failed, error);
         return std::nullopt;

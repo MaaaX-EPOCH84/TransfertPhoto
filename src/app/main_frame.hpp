@@ -44,6 +44,7 @@ private:
     void on_close(wxCloseEvent& event);
     void update_options();
     void set_running(bool running);
+    void set_stop_label(const wxString& label);
     void show_progress(const AnalysisProgress& progress);
     void show_analysis(Analysis analysis);
     void stop_worker();
@@ -66,6 +67,11 @@ private:
     void choose_source();
     void use_source_folder(const wxString& folder);
     void use_source_device(const DeviceInfo& device);
+    void show_waiting(bool waiting, bool transferring);
+    void show_thumbnails_waiting(bool waiting);
+    [[nodiscard]] bool device_connected();
+    void watch_device();
+    void forget_device_message();
 
     [[nodiscard]] Settings settings() const;
     void apply(const Settings& settings);
@@ -82,6 +88,10 @@ private:
     std::unique_ptr<DeviceCatalog> devices_ = system_device_catalog();
     std::optional<DeviceInfo> source_device_;
     wxString source_folder_;
+    // Avant toute analyse, la fenêtre dit si l'appareil choisi manque, et le
+    // voit arriver. Rien tant qu'on n'a pas regardé.
+    std::optional<bool> device_present_;
+    wxTimer device_timer_;
 
     wxButton* source_button_ = nullptr;
     wxButton* destination_button_ = nullptr;
@@ -104,8 +114,10 @@ private:
     // La source et la destination de la dernière analyse, gardées pour le
     // transfert qui suivra.
     std::unique_ptr<Source> source_;
-    // Son nom au journal : le champ peut changer entre l'analyse et le transfert.
+    // Son nom au journal, et si c'est un appareil, qu'on attend alors quand il
+    // manque : le champ peut changer entre l'analyse et le transfert.
     std::string source_name_;
+    bool source_is_device_ = false;
     std::unique_ptr<DirectorySource> destination_;
     std::filesystem::path destination_root_;
     // Le transfert de cette analyse est fait : il faut la refaire.

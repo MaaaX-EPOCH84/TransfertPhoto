@@ -39,7 +39,8 @@ inline constexpr std::size_t compare_block_size = 1024 * 1024;
 // le préalable de toute suppression d'un doublon, qui n'a lieu que sur
 // « identical ». Des tailles différentes concluent sans rien lire. Chaque
 // fichier doit finir exactement à sa taille relevée : plus court ou plus
-// long, il a changé. on_bytes reçoit les octets lus des deux côtés ; l'arrêt
+// long, il a changé. Une source partie puis revenue pendant la comparaison la
+// fait reprendre au début. on_bytes reçoit les octets lus des deux côtés ; l'arrêt
 // se vérifie entre deux blocs.
 [[nodiscard]] CompareResult compare_files(const FileToCompare& first, const FileToCompare& second,
                                           std::stop_token stop,

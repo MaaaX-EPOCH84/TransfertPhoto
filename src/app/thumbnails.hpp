@@ -73,8 +73,10 @@ public:
     using Ready = std::function<void(std::size_t index, Thumbnail thumbnail)>;
 
     // ready est appelé depuis le fil de travail : à lui de repasser au fil de
-    // la fenêtre (CallAfter).
-    ThumbnailLoader(Source& source, const Inventory& inventory, Ready ready);
+    // la fenêtre (CallAfter). Avec on_waiting, une source débranchée est
+    // attendue (PatientSource), sinon ses vignettes manquent.
+    ThumbnailLoader(Source& source, const Inventory& inventory, Ready ready,
+                    std::function<void(bool waiting)> on_waiting = {});
     ~ThumbnailLoader();
     ThumbnailLoader(const ThumbnailLoader&) = delete;
     ThumbnailLoader& operator=(const ThumbnailLoader&) = delete;
@@ -87,6 +89,7 @@ private:
     Source& source_;
     const Inventory& inventory_;
     Ready ready_;
+    std::function<void(bool)> on_waiting_;
     std::mutex mutex_;
     std::condition_variable_any wake_;
     bool paused_ = false;

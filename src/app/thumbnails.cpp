@@ -2,6 +2,7 @@
 
 #include "core/heif_image.hpp"
 #include "core/media_format.hpp"
+#include "core/patient_source.hpp"
 #include "core/preview.hpp"
 #include "core/video_frame.hpp"
 #include "core/visual_fingerprint.hpp"
@@ -403,8 +404,9 @@ void lower_current_thread_priority() noexcept
 #endif
 }
 
-ThumbnailLoader::ThumbnailLoader(Source& source, const Inventory& inventory, Ready ready)
-    : source_(source), inventory_(inventory), ready_(std::move(ready)),
+ThumbnailLoader::ThumbnailLoader(Source& source, const Inventory& inventory, Ready ready,
+                                 std::function<void(bool)> on_waiting)
+    : source_(source), inventory_(inventory), ready_(std::move(ready)), on_waiting_(std::move(on_waiting)),
       worker_([this](std::stop_token stop) { run(stop); })
 {
 }
@@ -427,6 +429,8 @@ void ThumbnailLoader::pause(bool paused)
 void ThumbnailLoader::run(std::stop_token stop)
 {
     lower_current_thread_priority();
+    std::optional<PatientSource> patient;
+    Source& source = on_waiting_ ? patient.emplace(source_, stop, on_waiting_) : source_;
     for (std::size_t index = 0; index < inventory_.media.size(); ++index) {
         {
             std::unique_lock lock(mutex_);
@@ -434,7 +438,7 @@ void ThumbnailLoader::run(std::stop_token stop)
         }
         if (stop.stop_requested())
             return;
-        auto thumbnail = make_thumbnail_and_fingerprint(source_, inventory_.media[index]);
+        auto thumbnail = make_thumbnail_and_fingerprint(source, inventory_.media[index]);
         if (!thumbnail.jpeg.empty() || thumbnail.fingerprint)
             ready_(index, std::move(thumbnail));
     }

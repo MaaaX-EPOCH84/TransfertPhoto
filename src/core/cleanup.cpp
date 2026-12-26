@@ -39,8 +39,11 @@ CleanupReport clean_duplicates(Source& source, const Inventory& source_inventory
                             std::optional<std::size_t> reference_companion) {
         const auto& doomed = entry_of(entry.media, entry.companion);
         const auto& kept = entry_of(reference, reference_companion);
-        const auto comparison = compare_files({side_source(entry.media.side), doomed.relative_path, doomed.size},
-                                              {side_source(reference.side), kept.relative_path, kept.size}, stop);
+        const auto compare = [&] {
+            return compare_files({side_source(entry.media.side), doomed.relative_path, doomed.size},
+                                 {side_source(reference.side), kept.relative_path, kept.size}, stop);
+        };
+        const auto comparison = compare();
         switch (comparison.outcome) {
         case Comparison::identical:
             break;
@@ -57,7 +60,8 @@ CleanupReport clean_duplicates(Source& source, const Inventory& source_inventory
         }
         entry.outcome = CleanupEntry::Outcome::removed;
         entry.deletion = delete_from_source(deleter, side_source(entry.media.side), doomed.relative_path,
-                                            permanent_deletion_confirmed, entry.error);
+                                            permanent_deletion_confirmed, entry.error,
+                                            [&] { return compare().outcome == Comparison::identical; });
         return true;
     };
 

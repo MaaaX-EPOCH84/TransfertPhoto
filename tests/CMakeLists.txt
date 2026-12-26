@@ -51,6 +51,7 @@ add_executable(transfertphoto_tests
     media_signature_test.cpp
     memory_source.hpp
     name_date_test.cpp
+    patient_source_test.cpp
     photo_date_test.cpp
     preview_test.cpp
     raw_samples.hpp

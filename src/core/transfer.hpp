@@ -100,6 +100,9 @@ struct TransferRequest {
 //   - une erreur sur un fichier n'arrête rien : sa source reste, l'échec se
 //     liste ; une source qui disparaît arrête tout, de même qu'un arrêt
 //     demandé, entre deux blocs, sans fichier temporaire laissé ;
+//   - une source dont on attend le retour (PatientSource) n'arrête rien : le
+//     fichier en cours est recopié depuis son début, et un original n'est
+//     supprimé après son retour que s'il est encore identique à sa copie ;
 //   - en déplacement avec trash_set_aside, une fois tout transféré, les
 //     photos écartées d'une série vont à la corbeille avec leurs
 //     accompagnants, mais seulement si une photo gardée de cette série est

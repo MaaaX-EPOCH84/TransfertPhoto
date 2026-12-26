@@ -59,7 +59,7 @@ public:
     [[nodiscard]] virtual std::string display_name() const = 0;
 
     // Faux pour une source absente : téléphone débranché, carte retirée. Elle
-    // peut revenir ; attendre son retour est l'affaire de l'appelant.
+    // peut revenir ; PatientSource (patient_source.hpp) attend son retour.
     [[nodiscard]] virtual bool is_available() const = 0;
 
     // Parcourt toute la source et appelle on_entry pour chaque fichier, dans un
@@ -107,6 +107,11 @@ public:
     {
         return std::make_error_code(std::errc::operation_not_supported);
     }
+
+    // Combien de fois la source est partie puis revenue, pour celle dont on
+    // attend le retour (patient_source.hpp). Quand ce nombre change, un fichier
+    // lu pour partie avant et pour partie après n'est peut-être plus le même.
+    [[nodiscard]] virtual std::uint64_t return_count() const { return 0; }
 };
 
 } // namespace transfertphoto

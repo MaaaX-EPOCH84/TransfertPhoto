@@ -4,6 +4,7 @@
 #include "core/trash.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <string_view>
 #include <system_error>
 
@@ -40,6 +41,7 @@ enum class DeletionOutcome {
     no_trash,      // volume sans corbeille et suppression définitive non confirmée : gardé
     unsupported,   // la source ne permet pas de supprimer (certains appareils) : gardé
     failed,        // la corbeille ou la suppression a échoué : gardé
+    unconfirmed,   // la source s'est absentée, et ce n'est peut-être plus le même fichier : gardé
 };
 
 // Supprime un fichier par la corbeille, ou définitivement si son volume n'en
@@ -50,7 +52,13 @@ enum class DeletionOutcome {
 // Supprime un fichier d'une source. Un dossier de cette machine passe par le
 // deleter, comme ci-dessus. Un appareil, qui n'a ni chemin local ni corbeille,
 // supprime lui-même, définitivement, et seulement si c'est confirmé.
+//
+// Si l'appareil part pendant la suppression puis revient (PatientSource), le
+// fichier a pu partir avec lui ; s'il est toujours là, still_the_same dit s'il
+// faut encore le supprimer : ce n'est pas forcément la même carte. Sans cette
+// fonction, il est gardé.
 [[nodiscard]] DeletionOutcome delete_from_source(Deleter& deleter, Source& source, std::string_view relative_path,
-                                                 bool permanent_deletion_confirmed, std::error_code& error);
+                                                 bool permanent_deletion_confirmed, std::error_code& error,
+                                                 const std::function<bool()>& still_the_same = {});
 
 } // namespace transfertphoto

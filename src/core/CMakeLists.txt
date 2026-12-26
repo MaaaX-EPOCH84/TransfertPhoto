@@ -44,6 +44,8 @@ add_library(transfertphoto_core STATIC
     media_signature.hpp
     name_date.cpp
     name_date.hpp
+    patient_source.cpp
+    patient_source.hpp
     photo_date.cpp
     photo_date.hpp
     preview.cpp
