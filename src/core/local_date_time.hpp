@@ -46,6 +46,10 @@ struct LocalDateTime {
 // (Windows refuse ce qui précède 1970), il est rendu en UTC.
 [[nodiscard]] LocalDateTime local_from_unix_seconds(std::int64_t seconds) noexcept;
 
+// L'inverse : l'instant où l'horloge de cette machine montrait cette date. Si
+// le système ne sait pas convertir, la date est prise pour une heure UTC.
+[[nodiscard]] std::int64_t unix_seconds_from_local(const LocalDateTime& value) noexcept;
+
 // Lit une date EXIF, « AAAA:MM:JJ HH:MM:SS ». Tolère les tirets dans la date
 // et un T entre la date et l'heure, que certains logiciels écrivent, et ce qui
 // suit les secondes (fuseau, zéro final). Rien pour une date vide, à blancs ou

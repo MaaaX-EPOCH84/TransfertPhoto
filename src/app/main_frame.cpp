@@ -526,8 +526,8 @@ void MainFrame::show_analysis(Analysis analysis)
             phase_->SetLabel(fr("La destination a disparu pendant l'analyse."));
         else if (source_is_device_) {
             phase_->SetLabel(fr("Analyse abandonnée : « ") + fr(source_name_)
-                             + fr(" » n'est pas accessible. Il doit être branché, déverrouillé, et montré par le "
-                                  "bureau."));
+                             + fr(" » n'est pas accessible. Il doit être branché, déverrouillé, et visible dans "
+                                  "le gestionnaire de fichiers."));
             // Ce message reste jusqu'à ce que l'appareil arrive.
             device_present_ = device_connected();
         } else

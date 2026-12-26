@@ -46,6 +46,8 @@ add_library(transfertphoto_core STATIC
     media_signature.hpp
     name_date.cpp
     name_date.hpp
+    object_source.cpp
+    object_source.hpp
     patient_source.cpp
     patient_source.hpp
     photo_date.cpp
@@ -83,7 +85,9 @@ add_library(transfertphoto_core STATIC
     visual_fingerprint.cpp
     visual_fingerprint.hpp
     webp_image.cpp
-    webp_image.hpp)
+    webp_image.hpp
+    wpd_values.cpp
+    wpd_values.hpp)
 add_library(transfertphoto::core ALIAS transfertphoto_core)
 
 target_compile_features(transfertphoto_core PUBLIC cxx_std_20)
@@ -109,4 +113,8 @@ if(APPLE)
     target_link_libraries(transfertphoto_core PRIVATE "-framework Foundation")
 elseif(WIN32)
     target_link_libraries(transfertphoto_core PRIVATE ole32 shell32 uuid)
+    # Les téléphones et appareils photo : WPD par COM, leur liste par le
+    # gestionnaire Plug and Play.
+    target_sources(transfertphoto_core PRIVATE wpd_devices.cpp wpd_devices.hpp wpd_session.cpp wpd_session.hpp)
+    target_link_libraries(transfertphoto_core PRIVATE cfgmgr32)
 endif()

@@ -76,7 +76,9 @@ public:
     // l'appelant de revérifier le fichier avant de réessayer.
     [[nodiscard]] std::error_code remove_permanently(std::string_view relative_path) override;
 
-    [[nodiscard]] std::uint64_t return_count() const override { return returns_; }
+    // Les absences que j'ai attendues, et celles que la source a vues seule :
+    // un autre fil a pu la perdre et la retrouver sans que je lise rien.
+    [[nodiscard]] std::uint64_t return_count() const override { return returns_ + source_.return_count(); }
 
 private:
     class PatientFile;

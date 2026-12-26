@@ -41,6 +41,7 @@ add_executable(transfertphoto_tests
     failing_source.hpp
     fake_deleter.hpp
     fake_device.hpp
+    fake_objects.hpp
     ffmpeg_test.cpp
     file_hash_test.cpp
     heif_image_test.cpp
@@ -52,6 +53,7 @@ add_executable(transfertphoto_tests
     media_signature_test.cpp
     memory_source.hpp
     name_date_test.cpp
+    object_source_test.cpp
     patient_source_test.cpp
     photo_date_test.cpp
     preview_test.cpp
@@ -73,9 +75,12 @@ add_executable(transfertphoto_tests
     video_frame_test.cpp
     video_samples.hpp
     visual_fingerprint_test.cpp
-    webp_image_test.cpp)
+    webp_image_test.cpp
+    wpd_values_test.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(transfertphoto_tests PRIVATE gvfs_devices_test.cpp)
+elseif(WIN32)
+    target_sources(transfertphoto_tests PRIVATE fake_wpd.hpp wpd_test.cpp)
 endif()
 target_link_libraries(transfertphoto_tests PRIVATE
     transfertphoto::core

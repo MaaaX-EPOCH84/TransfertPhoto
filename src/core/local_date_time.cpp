@@ -122,6 +122,23 @@ LocalDateTime local_from_unix_seconds(std::int64_t seconds) noexcept
     return value;
 }
 
+std::int64_t unix_seconds_from_local(const LocalDateTime& value) noexcept
+{
+    std::tm local{};
+    local.tm_year = value.year - 1900;
+    local.tm_mon = static_cast<int>(value.month) - 1;
+    local.tm_mday = static_cast<int>(value.day);
+    local.tm_hour = static_cast<int>(value.hour);
+    local.tm_min = static_cast<int>(value.minute);
+    local.tm_sec = static_cast<int>(value.second);
+    local.tm_isdst = -1; // au système de dire si c'était l'heure d'été
+    // mktime rend -1 pour un échec, mais aussi pour la dernière seconde de
+    // 1969 : seul un échec laisse le jour de la semaine en l'état.
+    local.tm_wday = -1;
+    const auto instant = std::mktime(&local);
+    return local.tm_wday < 0 ? unix_seconds_as_utc(value) : static_cast<std::int64_t>(instant);
+}
+
 std::optional<LocalDateTime> parse_exif_date_time(std::string_view text)
 {
     // AAAA:MM:JJ HH:MM:SS, positions fixes.

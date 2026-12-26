@@ -2,6 +2,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
+
 // Noms de tests sans accents : voir version_test.cpp.
 
 using transfertphoto::LocalDateTime;
@@ -66,4 +68,13 @@ TEST_CASE("les dates se rangent dans l'ordre, fraction de seconde comprise")
     const LocalDateTime next_day{2024, 7, 15, 0, 0, 0, 0};
     CHECK(first < second);
     CHECK(second < next_day);
+}
+
+TEST_CASE("une heure locale redonne son instant")
+{
+    using transfertphoto::local_from_unix_seconds;
+    using transfertphoto::unix_seconds_from_local;
+    // En hiver, en été, et au début de ce que Windows sait convertir.
+    for (const std::int64_t instant : {1'700'000'000LL, 1'720'000'000LL, 1'000'000'000LL, 86'400LL * 400})
+        CHECK(unix_seconds_from_local(local_from_unix_seconds(instant)) == instant);
 }
