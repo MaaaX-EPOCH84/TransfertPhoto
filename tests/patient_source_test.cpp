@@ -19,6 +19,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <stop_token>
 #include <string>
@@ -59,6 +60,10 @@ std::string content(const fs::path& path)
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
+// Le contenu par chemin. Nommé à la construction : devant de simples accolades,
+// GCC 11 hésite entre ce type et une copie de Phone.
+using Files = std::map<std::string, std::string>;
+
 // Un téléphone, et la source qui l'attend. À chaque attente, back() : par
 // défaut, on rebranche.
 struct Phone {
@@ -70,7 +75,7 @@ struct Phone {
     std::vector<bool> waits;
     std::unique_ptr<PatientSource> source;
 
-    explicit Phone(std::map<std::string, std::string> files)
+    explicit Phone(Files files)
     {
         device->info = {"serie-1", "Pixel de Zoé"};
         device->files = std::move(files);
@@ -121,7 +126,7 @@ struct Move {
     TransferProgress last;
     bool overflowed = false;
 
-    explicit Move(std::map<std::string, std::string> files) : phone(std::move(files))
+    explicit Move(Files files) : phone(std::move(files))
     {
         inventory = take_inventory(*phone.raw, {});
         options.mode = TransferMode::move;
@@ -197,7 +202,7 @@ public:
 
 TEST_CASE("attente : une lecture se bloque jusqu'au retour, puis rend les octets demandes")
 {
-    Phone phone({{"a.jpg", "abc"}});
+    Phone phone(Files{{"a.jpg", "abc"}});
     phone.device->plugged = false;
     std::error_code error;
     CHECK(read_all(*phone.source, "a.jpg", error) == "abc");
@@ -215,7 +220,7 @@ TEST_CASE("attente : une lecture se bloque jusqu'au retour, puis rend les octets
 
 TEST_CASE("attente : abandonnee, la source se dit absente")
 {
-    Phone phone({{"a.jpg", "abc"}});
+    Phone phone(Files{{"a.jpg", "abc"}});
     phone.device->plugged = false;
     phone.back = [&] { phone.stop.request_stop(); };
     std::error_code error;
@@ -231,7 +236,7 @@ TEST_CASE("attente : abandonnee, la source se dit absente")
 
 TEST_CASE("attente : un arret demande d'un autre fil la reveille aussitot")
 {
-    Phone phone({{"a.jpg", "abc"}});
+    Phone phone(Files{{"a.jpg", "abc"}});
     phone.device->plugged = false;
     std::stop_source stop;
     PatientSource source(*phone.raw, stop.get_token(), {}, {1h, 1h});
@@ -244,7 +249,7 @@ TEST_CASE("attente : un arret demande d'un autre fil la reveille aussitot")
 
 TEST_CASE("attente : demander si la source est la l'attend aussi")
 {
-    Phone phone({});
+    Phone phone(Files{});
     phone.device->plugged = false;
     CHECK(phone.source->is_available());
     CHECK(phone.source->return_count() == 1);
@@ -252,7 +257,7 @@ TEST_CASE("attente : demander si la source est la l'attend aussi")
 
 TEST_CASE("attente : un parcours interrompu recommence, sans rien donner deux fois")
 {
-    Phone phone({{"a.jpg", "a"}, {"b.jpg", "b"}, {"c.jpg", "c"}});
+    Phone phone(Files{{"a.jpg", "a"}, {"b.jpg", "b"}, {"c.jpg", "c"}});
     Names given;
     phone.back = [&] {
         phone.device->files["d.jpg"] = "d";
@@ -321,7 +326,7 @@ TEST_CASE("attente : une vraie erreur de lecture se rend telle quelle, et ne fai
 
 TEST_CASE("attente : une suppression coupee ne se refait pas d'elle-meme")
 {
-    Phone phone({{"a.jpg", "abc"}});
+    Phone phone(Files{{"a.jpg", "abc"}});
     phone.device->plugged = false;
     CHECK(phone.source->remove_permanently("a.jpg") == std::errc::no_such_device);
     CHECK(phone.source->return_count() == 1);
@@ -335,7 +340,7 @@ TEST_CASE("attente : une suppression coupee ne se refait pas d'elle-meme")
 
 TEST_CASE("attente : debranche en pleine copie, le deplacement reprend et finit")
 {
-    Move move({{"a.jpg", photo('a')}, {"b.jpg", photo('b')}, {"b.xmp", "<x/>"}});
+    Move move(Files{{"a.jpg", photo('a')}, {"b.jpg", photo('b')}, {"b.xmp", "<x/>"}});
     move.phone.unplug_at("b.jpg", mebibyte);
     const auto report = move.run();
     CHECK(report.outcome == ScanOutcome::completed);
@@ -357,7 +362,7 @@ TEST_CASE("attente : une photo changee pendant l'absence n'arrive jamais moitie 
     // Coupée au milieu, ou à la vérification de la fin : la taille, elle, est
     // restée la même.
     for (const std::uint64_t offset : {std::uint64_t{mebibyte}, std::uint64_t{photo('a').size()}}) {
-        Move move({{"a.jpg", photo('a')}});
+        Move move(Files{{"a.jpg", photo('a')}});
         move.phone.unplug_at("a.jpg", offset);
         move.phone.back = [&] {
             move.phone.device->files["a.jpg"] = photo('z');
@@ -372,7 +377,7 @@ TEST_CASE("attente : une photo changee pendant l'absence n'arrive jamais moitie 
 
 TEST_CASE("attente : abandonnee pendant la copie, rien ne reste d'inacheve et rien n'est supprime")
 {
-    Move move({{"a.jpg", photo('a')}, {"b.jpg", photo('b')}});
+    Move move(Files{{"a.jpg", photo('a')}, {"b.jpg", photo('b')}});
     move.phone.unplug_at("b.jpg", mebibyte);
     move.phone.back = [&] { move.phone.stop.request_stop(); };
     const auto report = move.run();
@@ -384,7 +389,7 @@ TEST_CASE("attente : abandonnee pendant la copie, rien ne reste d'inacheve et ri
 
 TEST_CASE("attente : debranche a la suppression, l'original ne part que s'il est encore celui de la copie")
 {
-    Move move({{"a.jpg", photo('a')}});
+    Move move(Files{{"a.jpg", photo('a')}});
     auto& device = *move.phone.device;
     int removals = 0;
     device.on_remove = [&](std::string_view) {
@@ -434,7 +439,7 @@ TEST_CASE("attente : debranche a la suppression, l'original ne part que s'il est
 TEST_CASE("attente : debranche entre la photo et son accompagnant, la photo se recompare a sa copie")
 {
     for (const bool changed : {false, true}) {
-        Move move({{"a.jpg", photo('a')}, {"a.xmp", "<x/>"}});
+        Move move(Files{{"a.jpg", photo('a')}, {"a.xmp", "<x/>"}});
         auto& device = *move.phone.device;
         move.phone.unplug_at("a.xmp", 0);
         move.phone.back = [&] {
@@ -456,7 +461,7 @@ TEST_CASE("attente : debranche entre la photo et son accompagnant, la photo se r
 TEST_CASE("attente : une photo ecartee n'est pas supprimee si la carte a change entre-temps")
 {
     for (const bool other_card : {false, true}) {
-        Move move({{"a.jpg", photo('a')}, {"b.jpg", photo('b')}, {"b.xmp", "<x/>"}});
+        Move move(Files{{"a.jpg", photo('a')}, {"b.jpg", photo('b')}, {"b.xmp", "<x/>"}});
         auto& device = *move.phone.device;
         move.plan.operations.pop_back();
         SeriesTrim trim;
@@ -487,7 +492,7 @@ TEST_CASE("attente : une photo ecartee n'est pas supprimee si la carte a change 
 
 TEST_CASE("une photo ecartee dont la taille a change depuis l'analyse est gardee sur l'appareil")
 {
-    Move move({{"a.jpg", photo('a')}, {"b.jpg", photo('b')}});
+    Move move(Files{{"a.jpg", photo('a')}, {"b.jpg", photo('b')}});
     move.plan.operations.pop_back();
     SeriesTrim trim;
     trim.number = 1;
@@ -508,7 +513,7 @@ TEST_CASE("une photo ecartee dont la taille a change depuis l'analyse est gardee
 TEST_CASE("attente : au menage, une comparaison coupee reprend au debut")
 {
     for (const bool changed : {false, true}) {
-        Phone phone({{"a.jpg", photo('a')}, {"b.jpg", photo('a')}});
+        Phone phone(Files{{"a.jpg", photo('a')}, {"b.jpg", photo('a')}});
         const auto inventory = take_inventory(*phone.raw, {});
         phone.unplug_at("b.jpg", 2 * mebibyte);
         phone.back = [&] {
@@ -531,7 +536,7 @@ TEST_CASE("attente : au menage, une comparaison coupee reprend au debut")
 
 TEST_CASE("attente : au menage, un doublon change pendant sa suppression est garde")
 {
-    Phone phone({{"a.jpg", photo('a')}, {"b.jpg", photo('a')}});
+    Phone phone(Files{{"a.jpg", photo('a')}, {"b.jpg", photo('a')}});
     const auto inventory = take_inventory(*phone.raw, {});
     int removals = 0;
     phone.device->on_remove = [&](std::string_view) {
@@ -555,7 +560,7 @@ TEST_CASE("attente : au menage, un doublon change pendant sa suppression est gar
 
 TEST_CASE("attente : abandonnee pendant le menage, c'est la source qui manque")
 {
-    Move move({{"a.jpg", photo('a')}, {"b.jpg", photo('a')}});
+    Move move(Files{{"a.jpg", photo('a')}, {"b.jpg", photo('a')}});
     move.plan.duplicates.deletions = {{{Side::source, 1}, {Side::source, 0}}, {{Side::source, 0}, {Side::source, 1}}};
     move.phone.unplug_at("b.jpg", mebibyte);
     move.phone.back = [&] { move.phone.stop.request_stop(); };
@@ -573,7 +578,7 @@ TEST_CASE("attente : l'analyse d'un telephone absent commence a son arrivee, et 
         bytes.append(100 * 1024, 'Z');
         return bytes;
     };
-    Phone phone({{"a.jpg", dated("2023:12:25 18:04:00")}, {"b.jpg", dated("2023:12:25 18:04:00")}});
+    Phone phone(Files{{"a.jpg", dated("2023:12:25 18:04:00")}, {"b.jpg", dated("2023:12:25 18:04:00")}});
     TempDir library_root;
     DirectorySource library(library_root.path());
     const LocalDateTime now{2030, 1, 1, 0, 0, 0, 0};
@@ -598,7 +603,7 @@ TEST_CASE("attente : l'analyse d'un telephone absent commence a son arrivee, et 
 
 TEST_CASE("attente : l'analyse abandonnee dit que la source manque")
 {
-    Phone phone({{"a.jpg", photo('a')}});
+    Phone phone(Files{{"a.jpg", photo('a')}});
     phone.back = [&] { phone.stop.request_stop(); };
     TempDir library_root;
     DirectorySource library(library_root.path());
