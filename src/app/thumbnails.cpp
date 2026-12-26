@@ -1,5 +1,6 @@
 #include "thumbnails.hpp"
 
+#include "core/device_reading.hpp"
 #include "core/heif_image.hpp"
 #include "core/media_format.hpp"
 #include "core/patient_source.hpp"
@@ -12,6 +13,7 @@
 #include <wx/mstream.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <span>
@@ -272,9 +274,23 @@ bool has_large_view(MediaFormat format) noexcept
     return is_decodable_still(format) || is_raw(format) || kind_of(format) == MediaKind::video;
 }
 
-wxImage load_large_view(Source& source, const MediaItem& item, int max_side)
+namespace {
+
+// Ces formats se décodent toujours en entier, et Exiv2 parcourt déjà tout un
+// PNG pour en trouver l'EXIF : une seule lecture pour les deux.
+bool always_read_whole(MediaFormat format) noexcept
+{
+    return format == MediaFormat::png || format == MediaFormat::gif || format == MediaFormat::webp;
+}
+
+} // namespace
+
+wxImage load_large_view(Source& original, const MediaItem& item, int max_side)
 {
     const auto& entry = item.entry;
+    KeptFileSource source(original, entry.relative_path);
+    if (always_read_whole(item.format))
+        source.keep_whole(entry.size);
     // D'une vidéo, la même image que sa vignette, en grand ; pas le .thm,
     // trop petit.
     if (kind_of(item.format) == MediaKind::video)
@@ -325,8 +341,11 @@ Thumbnail finished(const wxImage& image, bool with_fingerprint)
     return thumbnail;
 }
 
-Thumbnail prepare(Source& source, const MediaItem& item, bool with_fingerprint)
+Thumbnail prepare(Source& original, const MediaItem& item, bool with_fingerprint)
 {
+    KeptFileSource source(original, item.entry.relative_path);
+    if (always_read_whole(item.format))
+        source.keep_whole(item.entry.size);
     if (kind_of(item.format) == MediaKind::video) {
         // Le .thm d'abord, s'il se lit ; sinon une image de la vidéo. Une
         // vidéo n'entre dans aucune série : pas d'empreinte.
@@ -426,6 +445,12 @@ void ThumbnailLoader::pause(bool paused)
     wake_.notify_all();
 }
 
+void ThumbnailLoader::wait_idle(std::stop_token stop)
+{
+    std::unique_lock lock(mutex_);
+    (void)wake_.wait_for(lock, stop, std::chrono::seconds(5), [this] { return !busy_; });
+}
+
 void ThumbnailLoader::run(std::stop_token stop)
 {
     lower_current_thread_priority();
@@ -434,7 +459,10 @@ void ThumbnailLoader::run(std::stop_token stop)
     for (std::size_t index = 0; index < inventory_.media.size(); ++index) {
         {
             std::unique_lock lock(mutex_);
+            busy_ = false;
+            wake_.notify_all();
             wake_.wait(lock, stop, [this] { return !paused_; });
+            busy_ = true;
         }
         if (stop.stop_requested())
             return;
@@ -442,6 +470,9 @@ void ThumbnailLoader::run(std::stop_token stop)
         if (!thumbnail.jpeg.empty() || thumbnail.fingerprint)
             ready_(index, std::move(thumbnail));
     }
+    const std::lock_guard lock(mutex_);
+    busy_ = false;
+    wake_.notify_all();
 }
 
 } // namespace transfertphoto::app

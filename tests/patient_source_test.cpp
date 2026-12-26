@@ -21,6 +21,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -216,6 +217,66 @@ TEST_CASE("attente : une lecture se bloque jusqu'au retour, puis rend les octets
     CHECK(phone.source->display_name() == "Pixel de Zoé");
     CHECK_FALSE(phone.source->has_trash());
     CHECK_FALSE(phone.source->local_path("a.jpg"));
+}
+
+TEST_CASE("attente : un fichier ouvert avant une absence est rouvert apres, meme si un autre l'a remarquee")
+{
+    // Comme sous GVFS : ce qui a été ouvert avant le débranchement ne se lit
+    // plus jamais, même l'appareil revenu.
+    class Remounted final : public Source {
+    public:
+        bool plugged = true;
+        int mount = 1;
+        std::string display_name() const override { return "téléphone"; }
+        bool is_available() const override { return plugged; }
+        ScanResult scan(const std::function<void(const SourceEntry&)>&, std::stop_token) override { return {}; }
+        std::size_t read_range(std::string_view path, std::uint64_t offset, std::span<std::byte> buffer,
+                               std::error_code& error) override
+        {
+            return open_file(path)->read(offset, buffer, error);
+        }
+        std::unique_ptr<SourceFile> open_file(std::string_view) override { return std::make_unique<File>(*this); }
+
+    private:
+        class File final : public SourceFile {
+        public:
+            explicit File(Remounted& owner) : owner_(owner), mount_(owner.mount) {}
+            std::size_t read(std::uint64_t, std::span<std::byte> buffer, std::error_code& error) override
+            {
+                error = owner_.plugged && mount_ == owner_.mount ? std::error_code()
+                                                                 : std::make_error_code(std::errc::io_error);
+                return error ? 0 : buffer.size();
+            }
+
+        private:
+            Remounted& owner_;
+            int mount_;
+        };
+    };
+
+    Remounted phone;
+    std::stop_source stop;
+    PatientSource patient(
+        phone, stop.get_token(),
+        [&](bool waiting) {
+            if (waiting) {
+                ++phone.mount;
+                phone.plugged = true;
+            }
+        },
+        quick);
+    const auto first = patient.open_file("a.jpg");
+    const auto second = patient.open_file("b.jpg");
+    std::byte byte{};
+    std::error_code error;
+    CHECK(first->read(0, std::span(&byte, 1), error) == 1);
+    CHECK(second->read(0, std::span(&byte, 1), error) == 1);
+    phone.plugged = false;
+    CHECK(first->read(0, std::span(&byte, 1), error) == 1);
+    CHECK(patient.return_count() == 1);
+    CHECK(second->read(0, std::span(&byte, 1), error) == 1);
+    CHECK_FALSE(error);
+    CHECK(patient.return_count() == 1);
 }
 
 TEST_CASE("attente : abandonnee, la source se dit absente")
@@ -583,11 +644,11 @@ TEST_CASE("attente : l'analyse d'un telephone absent commence a son arrivee, et 
     DirectorySource library(library_root.path());
     const LocalDateTime now{2030, 1, 1, 0, 0, 0, 0};
 
-    // Une coupure toutes les trois lectures : signatures, dates, empreintes.
+    // Une coupure toutes les deux lectures : débuts des fichiers, empreintes.
     phone.device->plugged = false;
     int reads = 0;
     phone.device->on_read = [&](std::string_view, std::uint64_t) {
-        if (++reads % 3 == 0)
+        if (++reads % 2 == 0)
             phone.device->plugged = false;
     };
     const auto analysis = analyse(*phone.source, library, library_root.path(), now, {});

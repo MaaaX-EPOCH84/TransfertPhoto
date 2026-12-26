@@ -13,8 +13,10 @@ extern "C" {
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <system_error>
@@ -40,11 +42,11 @@ constexpr int max_decode_attempts = 4;
 // La lecture passe par la source, par plages, avec retour en arrière : le
 // démultiplexeur MP4 va chercher l'index où il se trouve, souvent à la fin.
 struct Reader {
-    Source& source;
-    std::string path;
+    std::unique_ptr<SourceFile> file;
     std::uint64_t size;
     std::stop_token stop;
     std::int64_t position = 0;
+    std::int64_t bytes_read = 0;
 
     static int read(void* opaque, std::uint8_t* buffer, int count)
     {
@@ -53,13 +55,14 @@ struct Reader {
             return AVERROR_EXIT;
         std::error_code error;
         const auto got =
-            self.source.read_range(self.path, static_cast<std::uint64_t>(self.position),
-                                   std::as_writable_bytes(std::span(buffer, static_cast<std::size_t>(count))), error);
+            self.file->read(static_cast<std::uint64_t>(self.position),
+                            std::as_writable_bytes(std::span(buffer, static_cast<std::size_t>(count))), error);
         if (error)
             return AVERROR(EIO);
         if (got == 0)
             return AVERROR_EOF;
         self.position += static_cast<std::int64_t>(got);
+        self.bytes_read += static_cast<std::int64_t>(got);
         return static_cast<int>(got);
     }
 
@@ -174,6 +177,22 @@ bool decode_alone(AVCodecContext& decoder, const AVPacket& packet, AVFrame& fram
     return avcodec_receive_frame(&decoder, &frame) == 0;
 }
 
+// Où viser pour tomber sur l'image-clé qui suit celle décodée à here, d'après
+// l'index du conteneur ; rien s'il n'en a pas, ou pas jusque-là. L'index porte
+// des dates de décodage et le retour se règle parfois sur celles d'affichage,
+// un peu plus tardives : je vise au milieu de ce qui sépare les deux suivantes.
+std::optional<std::int64_t> next_key(AVStream& stream, std::int64_t here)
+{
+    const auto* next = avformat_index_get_entry_from_timestamp(&stream, here + 1, 0);
+    if (next == nullptr || next->timestamp <= here)
+        return std::nullopt;
+    const auto first = next->timestamp;
+    const auto* after = avformat_index_get_entry_from_timestamp(&stream, first + 1, 0);
+    if (after != nullptr && after->timestamp > first)
+        return first + (after->timestamp - first) / 2;
+    return first + av_rescale_q(AV_TIME_BASE, microseconds, stream.time_base);
+}
+
 // L'image en RGB, à ses proportions d'affichage et réduite pour tenir dans
 // max_side.
 RgbImage to_rgb(const AVFrame& frame, AVRational pixel_aspect, unsigned max_side)
@@ -213,7 +232,7 @@ RgbImage read_frame(Source& source, std::string_view relative_path, std::uint64_
                     std::stop_token stop)
 {
     silence_ffmpeg();
-    Reader reader{source, std::string(relative_path), size, stop};
+    Reader reader{source.open_file(relative_path), size, stop};
 
     auto* buffer = static_cast<std::uint8_t*>(av_malloc(io_buffer_size));
     if (buffer == nullptr)
@@ -270,25 +289,43 @@ RgbImage read_frame(Source& source, std::string_view relative_path, std::uint64_
     const std::int64_t margin = av_rescale_q(AV_TIME_BASE, microseconds, stream.time_base);
     av_seek_frame(format.get(), index, std::max(start, target - margin), AVSEEK_FLAG_BACKWARD);
 
+    // Seules les images-clés de cette piste servent : un conteneur qui sait où
+    // sont ses images saute les autres sans les lire.
+    for (unsigned i = 0; i < format->nb_streams; ++i)
+        format->streams[i]->discard = static_cast<int>(i) == index ? AVDISCARD_NONKEY : AVDISCARD_ALL;
+
     const PacketPtr packet(av_packet_alloc());
     const PacketPtr before(av_packet_alloc()); // la dernière image-clé avant le point voulu
     const FramePtr frame(av_frame_alloc());
     if (!packet || !before || !frame)
         return {};
     bool have_before = false;
-    std::int64_t bytes = 0;
+    // Celui d'un MTS n'en est pas un : FFmpeg y note des positions au fil de ses
+    // recherches, sans savoir si une image-clé s'y trouve.
+    bool follow_index = (format->iformat->flags & AVFMT_TS_DISCONT) == 0;
+    std::int64_t last_before = std::numeric_limits<std::int64_t>::min();
+    const std::int64_t bytes_before = reader.bytes_read;
     int attempts = 0;
     bool decoded = false;
-    while (!decoded && attempts < max_decode_attempts && bytes < max_bytes_read &&
+    while (!decoded && attempts < max_decode_attempts && reader.bytes_read - bytes_before < max_bytes_read &&
            av_read_frame(format.get(), packet.get()) >= 0) {
         if (packet->stream_index == index) {
-            bytes += packet->size;
             if ((packet->flags & AV_PKT_FLAG_KEY) != 0) {
                 const auto when = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
                 if (when != AV_NOPTS_VALUE && when < target) {
+                    // Retomber sur une image déjà vue : l'index ne mène pas où
+                    // je crois, je ne le suis plus.
+                    if (when <= last_before)
+                        follow_index = false;
+                    last_before = when;
                     av_packet_unref(before.get());
                     av_packet_move_ref(before.get(), packet.get());
                     have_before = true;
+                    // La suivante, droit au but si le conteneur a un index ;
+                    // sinon, la lecture continue jusqu'à elle.
+                    const auto here = before->dts != AV_NOPTS_VALUE ? before->dts : when;
+                    if (const auto next = follow_index ? next_key(*format->streams[index], here) : std::nullopt)
+                        av_seek_frame(format.get(), index, *next, AVSEEK_FLAG_BACKWARD);
                 } else {
                     decoded = decode_alone(*decoder, *packet, *frame);
                     ++attempts;

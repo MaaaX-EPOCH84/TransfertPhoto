@@ -45,22 +45,50 @@ ScanResult PatientSource::scan(const std::function<void(const SourceEntry&)>& on
     }
 }
 
+class PatientSource::PatientFile final : public SourceFile {
+public:
+    PatientFile(PatientSource& owner, std::string_view relative_path) : owner_(owner), path_(relative_path) {}
+
+    std::size_t read(std::uint64_t offset, std::span<std::byte> buffer, std::error_code& error) override
+    {
+        for (;;) {
+            // Ouvert avant une absence, un fichier ne se lit plus après elle,
+            // même si c'est la lecture d'un autre qui l'a remarquée.
+            if (!file_ || returns_ != owner_.returns_) {
+                file_ = owner_.source_.open_file(path_);
+                returns_ = owner_.returns_;
+            }
+            const auto count = file_->read(offset, buffer, error);
+            if (!error) {
+                owner_.calm_ = true;
+                return count;
+            }
+            file_.reset();
+            if (!owner_.is_loss(error))
+                return 0;
+            if (!owner_.wait_for_return()) {
+                error = no_such_device();
+                return 0;
+            }
+        }
+    }
+
+private:
+    PatientSource& owner_;
+    std::string path_;
+    std::unique_ptr<SourceFile> file_;
+    std::uint64_t returns_ = 0;
+};
+
 std::size_t PatientSource::read_range(std::string_view relative_path, std::uint64_t offset,
                                       std::span<std::byte> buffer, std::error_code& error)
 {
-    for (;;) {
-        const auto count = source_.read_range(relative_path, offset, buffer, error);
-        if (!error) {
-            calm_ = true;
-            return count;
-        }
-        if (!is_loss(error))
-            return 0;
-        if (!wait_for_return()) {
-            error = no_such_device();
-            return 0;
-        }
-    }
+    return PatientFile(*this, relative_path).read(offset, buffer, error);
+}
+
+std::unique_ptr<SourceFile> PatientSource::open_file(std::string_view relative_path)
+{
+    return std::make_unique<PatientFile>(*this, relative_path);
 }
 
 std::error_code PatientSource::remove_permanently(std::string_view relative_path)

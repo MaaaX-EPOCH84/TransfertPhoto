@@ -38,15 +38,17 @@ CompareResult compare_once(const FileToCompare& first, const FileToCompare& seco
     std::vector<std::byte> b(block);
     std::error_code error;
 
+    const auto file_a = first.source.open_file(first.relative_path);
+    const auto file_b = second.source.open_file(second.relative_path);
     for (std::uint64_t done = 0; done < size;) {
         if (stop.stop_requested())
             return with(Comparison::interrupted);
         const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(size - done, block));
 
-        const auto read_a = first.source.read_range(first.relative_path, done, std::span(a.data(), count), error);
+        const auto read_a = file_a->read(done, std::span(a.data(), count), error);
         if (error)
             return unreadable(error, true);
-        const auto read_b = second.source.read_range(second.relative_path, done, std::span(b.data(), count), error);
+        const auto read_b = file_b->read(done, std::span(b.data(), count), error);
         if (error)
             return unreadable(error, false);
         if (read_a != count || read_b != count)
@@ -66,10 +68,10 @@ CompareResult compare_once(const FileToCompare& first, const FileToCompare& seco
     // Rien après la taille relevée : un fichier qui a grandi depuis
     // l'inventaire n'est plus celui qu'on croit.
     std::byte probe{};
-    for (const auto* file : {&first, &second}) {
-        const auto extra = file->source.read_range(file->relative_path, size, std::span(&probe, 1), error);
+    for (auto* file : {file_a.get(), file_b.get()}) {
+        const auto extra = file->read(size, std::span(&probe, 1), error);
         if (error)
-            return unreadable(error, file == &first);
+            return unreadable(error, file == file_a.get());
         if (extra != 0)
             return with(Comparison::changed);
     }

@@ -2,6 +2,7 @@
 
 #include "core/destination.hpp"
 #include "core/destination_path.hpp"
+#include "core/device_reading.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -17,10 +18,12 @@ DestinationDate Analysis::destination_date() const
     };
 }
 
-Analysis analyse(Source& source, Source& destination, const std::filesystem::path& destination_root,
+Analysis analyse(Source& original, Source& destination, const std::filesystem::path& destination_root,
                  const LocalDateTime& now, std::stop_token stop,
                  const std::function<void(const AnalysisProgress&)>& on_progress)
 {
+    // Le début de chaque fichier d'un appareil sert à toute l'analyse.
+    HeadCacheSource source(original);
     Analysis analysis;
     const auto report = [&](AnalysisPhase phase, std::uint64_t done, std::uint64_t total) {
         if (on_progress)

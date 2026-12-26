@@ -280,12 +280,12 @@ CopyResult copy_safely(const CopyRequest& request, std::stop_token stop,
 
         std::vector<std::byte> buffer(
             static_cast<std::size_t>(std::min<std::uint64_t>(request.size, hash_block_size)));
+        const auto original = request.source.open_file(request.relative_path);
         for (std::uint64_t done = 0; done < request.size;) {
             if (stop.stop_requested())
                 return failure(CopyResult::Outcome::interrupted);
             const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(request.size - done, buffer.size()));
-            const auto read =
-                request.source.read_range(request.relative_path, done, std::span(buffer.data(), count), error);
+            const auto read = original->read(done, std::span(buffer.data(), count), error);
             if (error)
                 return failure(CopyResult::Outcome::read_failed, error);
             if (came_back())
@@ -301,7 +301,7 @@ CopyResult copy_safely(const CopyRequest& request, std::stop_token stop,
         }
         // Un octet de plus que prévu : l'original a grandi depuis l'inventaire.
         std::byte probe{};
-        const auto extra = request.source.read_range(request.relative_path, request.size, std::span(&probe, 1), error);
+        const auto extra = original->read(request.size, std::span(&probe, 1), error);
         if (error)
             return failure(CopyResult::Outcome::read_failed, error);
         if (came_back())

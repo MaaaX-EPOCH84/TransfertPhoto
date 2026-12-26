@@ -49,14 +49,14 @@ FileHash hash_file(Source& source, std::string_view relative_path, std::uint64_t
 
     const std::uint64_t wanted = std::min(size, max_bytes);
     std::vector<std::byte> buffer(static_cast<std::size_t>(std::min<std::uint64_t>(wanted, hash_block_size)));
+    const auto file = source.open_file(relative_path);
     for (std::uint64_t done = 0; done < wanted;) {
         if (stop.stop_requested()) {
             result.interrupted = true;
             return result;
         }
         const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(wanted - done, buffer.size()));
-        const auto read = source.read_range(relative_path, done, std::span(buffer.data(), count),
-                                            result.source_error);
+        const auto read = file->read(done, std::span(buffer.data(), count), result.source_error);
         if (result.source_error)
             return result;
         if (read == 0) {

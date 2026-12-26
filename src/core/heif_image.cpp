@@ -16,8 +16,7 @@ namespace {
 
 // La lecture passe par la source, par plages, avec retour en arrière.
 struct Reader {
-    Source& source;
-    std::string path;
+    std::unique_ptr<SourceFile> file;
     std::uint64_t size;
     std::stop_token stop;
     std::int64_t position = 0;
@@ -33,7 +32,7 @@ struct Reader {
         auto buffer = std::span(static_cast<std::byte*>(data), count);
         while (!buffer.empty()) {
             std::error_code error;
-            const auto got = self.source.read_range(self.path, static_cast<std::uint64_t>(self.position), buffer, error);
+            const auto got = self.file->read(static_cast<std::uint64_t>(self.position), buffer, error);
             if (error || got == 0)
                 return 1;
             self.position += static_cast<std::int64_t>(got);
@@ -155,7 +154,7 @@ RgbImage read_heif(Source& source, std::string_view relative_path, std::uint64_t
                    unsigned min_thumbnail_side, std::stop_token stop)
 {
     init_libheif();
-    Reader state{source, std::string(relative_path), size, std::move(stop)};
+    Reader state{source.open_file(relative_path), size, std::move(stop)};
     heif_reader reader{};
     reader.reader_api_version = 1;
     reader.get_position = &Reader::get_position;

@@ -1,12 +1,16 @@
 #include "core/source_io.hpp"
 
+#include "core/tiff_structure.hpp"
+
 #include <exiv2/error.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <limits>
 #include <span>
+#include <string_view>
 #include <utility>
 
 #ifdef _WIN32
@@ -25,6 +29,11 @@
 #endif
 
 namespace transfertphoto {
+namespace {
+
+constexpr std::string_view raf_magic = "FUJIFILMCCD-RAW";
+
+} // namespace
 
 // Un fichier local projeté en mémoire, en lecture seule. Le système ne lit
 // que les pages qu'on touche.
@@ -108,7 +117,13 @@ private:
 };
 
 SourceIo::SourceIo(Source& source, std::string relative_path, std::uint64_t size)
-    : source_(source), relative_path_(std::move(relative_path)), size_(size)
+    : SourceIo(source, std::move(relative_path), 0, size)
+{
+}
+
+SourceIo::SourceIo(Source& source, std::string relative_path, std::uint64_t start, std::uint64_t size)
+    : source_(source), relative_path_(std::move(relative_path)), start_(start), size_(size),
+      file_(source.open_file(relative_path_))
 {
 }
 
@@ -155,16 +170,21 @@ bool SourceIo::load_block(std::uint64_t index)
     if (block_loaded_ && block_index_ == index)
         return true;
 
-    block_.resize(block_size);
-    std::error_code error;
-    const auto count = source_.read_range(relative_path_, index * block_size,
-                                          std::as_writable_bytes(std::span(block_)), error);
-    if (error) {
-        source_error_ = error;
-        block_loaded_ = false;
-        return false;
+    const auto start = index * block_size;
+    const auto wanted = static_cast<std::size_t>(std::min<std::uint64_t>(block_size, size_ - start));
+    if (has_image_block(index)) {
+        block_.assign(image_.get() + start, image_.get() + start + wanted);
+    } else {
+        block_.resize(wanted);
+        std::error_code error;
+        const auto count = file_->read(start_ + start, std::as_writable_bytes(std::span(block_)), error);
+        if (error) {
+            source_error_ = error;
+            block_loaded_ = false;
+            return false;
+        }
+        block_.resize(count);
     }
-    block_.resize(count);
     block_index_ = index;
     block_loaded_ = true;
     return true;
@@ -252,10 +272,11 @@ Exiv2::byte* SourceIo::mmap(bool writeable)
     // n'est jamais modifiée.
     if (mapped_)
         return const_cast<Exiv2::byte*>(mapped_->data());
-    if (whole_loaded_)
-        return whole_.data();
+    if (image_)
+        return image_.get();
 
-    if (const auto local = source_.local_path(relative_path_)) {
+    const auto local = start_ == 0 ? source_.local_path(relative_path_) : std::nullopt;
+    if (local) {
         auto mapped = std::make_unique<MappedFile>();
         if (mapped->map(*local)) {
             // Un fichier qui n'a plus la taille annoncée ferait lire Exiv2
@@ -267,28 +288,137 @@ Exiv2::byte* SourceIo::mmap(bool writeable)
         }
     }
 
-    if (size_ > std::numeric_limits<std::size_t>::max())
+    make_image();
+    return image_.get();
+}
+
+void SourceIo::make_image()
+{
+    if (size_ > std::numeric_limits<std::size_t>::max() - block_size)
         throw Exiv2::Error(Exiv2::ErrorCode::kerFailedToReadImageData);
-    whole_.resize(static_cast<std::size_t>(size_));
-    std::error_code error;
-    const auto count = source_.read_range(relative_path_, 0,
-                                          std::as_writable_bytes(std::span(whole_)), error);
-    if (error || count != whole_.size()) {
-        if (error)
-            source_error_ = error;
-        whole_.clear();
+    // calloc() : des pages à zéro que le système ne fournit que si on y touche.
+    image_.reset(static_cast<Exiv2::byte*>(std::calloc(static_cast<std::size_t>(std::max<std::uint64_t>(size_, 1)), 1)));
+    if (!image_)
         throw Exiv2::Error(Exiv2::ErrorCode::kerFailedToReadImageData);
+    image_blocks_.assign(static_cast<std::size_t>((size_ + block_size - 1) / block_size), false);
+    image_whole_ = false;
+
+    // Un CR3 et un RAF se lisent par morceaux : Exiv2 ne demande leur image que
+    // pour les aperçus, qu'il sait situer.
+    constexpr std::string_view cr3 = "ftypcrx ";
+    const auto starts = [&](std::string_view magic, std::uint64_t at) {
+        return size_ >= at + magic.size() && load(at, magic.size())
+               && std::memcmp(image_.get() + at, magic.data(), magic.size()) == 0;
+    };
+    const auto load_tiff = [this](std::uint64_t offset, std::uint64_t count) -> const std::uint8_t* {
+        count = std::min(count, offset < size_ ? size_ - offset : 0);
+        return count > 0 && load(offset, count) ? image_.get() + offset : nullptr;
+    };
+    if (load_tiff_structure(size_, load_tiff) || starts(cr3, 4) || starts(raf_magic, 0)) {
+        image_whole_ = std::ranges::find(image_blocks_, false) == image_blocks_.end();
+        return;
     }
-    whole_loaded_ = true;
-    return whole_.data();
+    if (load_all())
+        return;
+    image_.reset();
+    throw Exiv2::Error(Exiv2::ErrorCode::kerFailedToReadImageData);
+}
+
+bool SourceIo::has_image_block(std::uint64_t index) const
+{
+    return image_ && image_blocks_[static_cast<std::size_t>(index)];
+}
+
+bool SourceIo::load(std::uint64_t offset, std::uint64_t count)
+{
+    if (!image_ || offset > size_ || count > size_ - offset)
+        return false;
+    if (count == 0 || image_whole_)
+        return true;
+    const auto last = (offset + count - 1) / block_size;
+    for (auto index = offset / block_size; index <= last; ++index) {
+        if (has_image_block(index))
+            continue;
+        const auto start = index * block_size;
+        const auto wanted = static_cast<std::size_t>(std::min<std::uint64_t>(block_size, size_ - start));
+        // Le type du fichier s'est lu par read() : ce bloc est peut-être là.
+        if (!load_block(index) || block_.size() != wanted)
+            return false;
+        std::ranges::copy(block_, image_.get() + start);
+        image_blocks_[static_cast<std::size_t>(index)] = true;
+    }
+    return true;
+}
+
+bool SourceIo::load_all()
+{
+    if (!load(0, size_))
+        return false;
+    image_whole_ = true;
+    return true;
+}
+
+std::optional<SourceIo::Range> SourceIo::jpeg_inside_raf(Source& source, std::string_view relative_path,
+                                                         std::uint64_t size)
+{
+    // Après l'en-tête, à l'octet 84, le décalage du JPEG puis sa taille, en
+    // gros-boutiste.
+    std::array<std::uint8_t, 92> head{};
+    std::error_code error;
+    if (size < head.size()
+        || source.read_range(relative_path, 0, std::as_writable_bytes(std::span(head)), error) != head.size()
+        || std::memcmp(head.data(), raf_magic.data(), raf_magic.size()) != 0)
+        return std::nullopt;
+    const auto u32 = [&](std::size_t at) {
+        return std::uint64_t{head[at]} << 24 | std::uint64_t{head[at + 1]} << 16 | std::uint64_t{head[at + 2]} << 8
+               | head[at + 3];
+    };
+    const Range range{u32(84), u32(88)};
+    if (range.start < head.size() || range.size == 0 || range.start > size || range.size > size - range.start)
+        return std::nullopt;
+    return range;
+}
+
+std::optional<std::uint64_t> SourceIo::find(std::span<const Exiv2::byte> copied) const
+{
+    // Exiv2 force le premier octet d'un aperçu à 0xFF : je cherche la suite.
+    constexpr std::size_t needle_size = 64;
+    if (!image_ || copied.size() <= needle_size)
+        return std::nullopt;
+    const auto as_text = [](std::span<const Exiv2::byte> bytes) {
+        return std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    };
+    const auto rest = copied.subspan(1);
+    const auto needle = as_text(rest.first(needle_size));
+    for (std::size_t block = 0; block < image_blocks_.size();) {
+        if (!image_blocks_[block]) {
+            ++block;
+            continue;
+        }
+        auto end = block;
+        while (end < image_blocks_.size() && image_blocks_[end])
+            ++end;
+        const auto from = block * block_size;
+        const auto run = as_text(bytes(from, std::min<std::uint64_t>(end * block_size, size_) - from));
+        for (auto at = run.find(needle); at != std::string_view::npos; at = run.find(needle, at + 1)) {
+            const auto position = from + at;
+            if (position > 0 && rest.size() <= size_ - position
+                && std::memcmp(image_.get() + position, rest.data(), rest.size()) == 0)
+                return position - 1;
+        }
+        block = end;
+    }
+    return std::nullopt;
+}
+
+std::span<const Exiv2::byte> SourceIo::bytes(std::uint64_t offset, std::uint64_t count) const
+{
+    return {image_.get() + offset, static_cast<std::size_t>(count)};
 }
 
 int SourceIo::munmap()
 {
     mapped_.reset();
-    whole_.clear();
-    whole_.shrink_to_fit();
-    whole_loaded_ = false;
     return 0;
 }
 

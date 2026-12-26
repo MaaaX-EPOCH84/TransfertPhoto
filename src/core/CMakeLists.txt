@@ -16,6 +16,8 @@ add_library(transfertphoto_core STATIC
     destination_path.hpp
     device.cpp
     device.hpp
+    device_reading.cpp
+    device_reading.hpp
     duplicate_decisions.cpp
     duplicate_decisions.hpp
     duplicate_situations.cpp
@@ -60,9 +62,12 @@ add_library(transfertphoto_core STATIC
     session.hpp
     settings.cpp
     settings.hpp
+    source.cpp
     source.hpp
     source_io.cpp
     source_io.hpp
+    tiff_structure.cpp
+    tiff_structure.hpp
     transfer.cpp
     transfer.hpp
     transfer_plan.cpp

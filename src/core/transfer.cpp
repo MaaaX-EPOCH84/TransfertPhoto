@@ -63,10 +63,10 @@ bool has_same_size(Source& source, const SourceEntry& entry)
 {
     std::byte probe{};
     std::error_code error;
-    if (entry.size > 0
-        && source.read_range(entry.relative_path, entry.size - 1, std::span(&probe, 1), error) != 1)
+    const auto file = source.open_file(entry.relative_path);
+    if (entry.size > 0 && file->read(entry.size - 1, std::span(&probe, 1), error) != 1)
         return false;
-    return source.read_range(entry.relative_path, entry.size, std::span(&probe, 1), error) == 0 && !error;
+    return file->read(entry.size, std::span(&probe, 1), error) == 0 && !error;
 }
 
 } // namespace

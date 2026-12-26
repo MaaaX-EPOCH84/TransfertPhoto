@@ -46,6 +46,29 @@ std::optional<LocalDateTime> date_with_subsecond(const Exiv2::ExifData& exif, co
     return date;
 }
 
+std::optional<LocalDateTime> capture_date(const Exiv2::ExifData& exif)
+{
+    auto date = date_with_subsecond(exif, "Exif.Photo.DateTimeOriginal", "Exif.Photo.SubSecTimeOriginal");
+    if (!date)
+        date = date_with_subsecond(exif, "Exif.Photo.DateTimeDigitized", "Exif.Photo.SubSecTimeDigitized");
+    return date;
+}
+
+// Exiv2 lit tout le JPEG d'un RAF, plusieurs mégaoctets, pour en tirer
+// l'EXIF, qui est dans ses premiers octets.
+std::optional<LocalDateTime> date_of_raf(Source& source, std::string_view relative_path, std::uint64_t size)
+{
+    const auto jpeg = SourceIo::jpeg_inside_raf(source, relative_path, size);
+    if (!jpeg)
+        return std::nullopt;
+    const auto image = Exiv2::ImageFactory::open(
+        std::make_unique<SourceIo>(source, std::string(relative_path), jpeg->start, jpeg->size));
+    if (!image)
+        return std::nullopt;
+    image->readMetadata();
+    return capture_date(image->exifData());
+}
+
 } // namespace
 
 PhotoDateRead read_photo_date(Source& source, std::string_view relative_path, std::uint64_t size)
@@ -59,13 +82,12 @@ PhotoDateRead read_photo_date(Source& source, std::string_view relative_path, st
         const auto image = Exiv2::ImageFactory::open(
             std::make_unique<SourceIo>(source, std::string(relative_path), size));
         if (image) {
-            image->readMetadata();
-            const auto& exif = image->exifData();
-            result.date = date_with_subsecond(exif, "Exif.Photo.DateTimeOriginal",
-                                              "Exif.Photo.SubSecTimeOriginal");
-            if (!result.date)
-                result.date = date_with_subsecond(exif, "Exif.Photo.DateTimeDigitized",
-                                                  "Exif.Photo.SubSecTimeDigitized");
+            if (image->mimeType() == "image/x-fuji-raf")
+                result.date = date_of_raf(source, relative_path, size);
+            if (!result.date) {
+                image->readMetadata();
+                result.date = capture_date(image->exifData());
+            }
         }
     } catch (const std::exception&) {
         // Exiv2::Error le plus souvent, mais un fichier abîmé peut aussi lui

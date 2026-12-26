@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -239,15 +240,15 @@ public:
     std::size_t read_range(std::string_view relative_path, std::uint64_t offset, std::span<std::byte> buffer,
                            std::error_code& error) override
     {
-        if (!is_mounted()) {
-            error = no_such_device();
-            return 0;
-        }
-        const auto count = files_.read_range(relative_path, offset, buffer, error);
-        if (error && !is_available())
-            error = no_such_device();
-        return count;
+        return GvfsFile(*this, relative_path).read(offset, buffer, error);
     }
+
+    std::unique_ptr<SourceFile> open_file(std::string_view relative_path) override
+    {
+        return std::make_unique<GvfsFile>(*this, relative_path);
+    }
+
+    bool is_device() const override { return true; }
 
     std::error_code remove_permanently(std::string_view relative_path) override
     {
@@ -262,6 +263,30 @@ public:
     }
 
 private:
+    class GvfsFile final : public SourceFile {
+    public:
+        GvfsFile(GvfsSource& owner, std::string_view relative_path)
+            : owner_(owner), file_(owner.files_.open_file(relative_path))
+        {
+        }
+
+        std::size_t read(std::uint64_t offset, std::span<std::byte> buffer, std::error_code& error) override
+        {
+            if (!owner_.is_mounted()) {
+                error = no_such_device();
+                return 0;
+            }
+            const auto count = file_->read(offset, buffer, error);
+            if (error && !owner_.is_available())
+                error = no_such_device();
+            return count;
+        }
+
+    private:
+        GvfsSource& owner_;
+        std::unique_ptr<SourceFile> file_;
+    };
+
     // Le montage existe : moins sûr que is_available(), mais sans rien demander
     // à l'appareil. Suffit avant une lecture, dont l'échec fera regarder mieux.
     bool is_mounted() const { return !mount_.empty() && files_.is_available(); }

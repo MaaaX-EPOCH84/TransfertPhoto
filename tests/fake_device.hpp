@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -29,6 +30,10 @@ struct FakeDevice {
     bool can_delete = true;
     std::error_code deletion_failure; // rendue par toute suppression
     std::vector<std::string> deleted;
+    // Ce que les lectures ont coûté : par fichier, le nombre d'ouvertures et
+    // d'octets rendus.
+    std::map<std::string, int> opens;
+    std::map<std::string, std::uint64_t> bytes;
     // Appelées avant chaque lecture et chaque suppression, pour débrancher
     // l'appareil au moment voulu.
     std::function<void(std::string_view path, std::uint64_t offset)> on_read;
@@ -44,6 +49,7 @@ public:
 
     std::string display_name() const override { return name_; }
     bool is_available() const override { return device_ && device_->plugged; }
+    bool is_device() const override { return true; }
 
     transfertphoto::ScanResult scan(const std::function<void(const transfertphoto::SourceEntry&)>& on_entry,
                                     std::stop_token stop) override
@@ -62,6 +68,38 @@ public:
 
     std::size_t read_range(std::string_view relative_path, std::uint64_t offset, std::span<std::byte> buffer,
                            std::error_code& error) override
+    {
+        return open_file(relative_path)->read(offset, buffer, error);
+    }
+
+    std::unique_ptr<transfertphoto::SourceFile> open_file(std::string_view relative_path) override
+    {
+        return std::make_unique<File>(*this, relative_path);
+    }
+
+private:
+    class File final : public transfertphoto::SourceFile {
+    public:
+        File(FakeDeviceSource& owner, std::string_view path) : owner_(owner), path_(path) {}
+        std::size_t read(std::uint64_t offset, std::span<std::byte> buffer, std::error_code& error) override
+        {
+            if (owner_.device_ && !opened_)
+                ++owner_.device_->opens[path_];
+            opened_ = true;
+            const auto count = owner_.read_at(path_, offset, buffer, error);
+            if (owner_.device_)
+                owner_.device_->bytes[path_] += count;
+            return count;
+        }
+
+    private:
+        FakeDeviceSource& owner_;
+        std::string path_;
+        bool opened_ = false;
+    };
+
+    std::size_t read_at(std::string_view relative_path, std::uint64_t offset, std::span<std::byte> buffer,
+                        std::error_code& error)
     {
         if (device_ && device_->on_read)
             device_->on_read(relative_path, offset);
@@ -84,6 +122,7 @@ public:
         return count;
     }
 
+public:
     std::error_code remove_permanently(std::string_view relative_path) override
     {
         if (device_ && device_->on_remove)

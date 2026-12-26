@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -223,6 +224,36 @@ TEST_CASE("read_range lit n'importe quelle plage du fichier")
         CHECK(source.read_range("photo.jpg", 2, buffer, error) == 0);
         CHECK(error == std::errc::no_such_file_or_directory);
     }
+}
+
+TEST_CASE("un fichier tenu ouvert se lit dans tous les sens, et se retrouve apres une erreur")
+{
+    TempDir root;
+    DirectorySource source(root.path());
+    const auto file = source.open_file("a.jpg");
+    std::array<char, 4> buffer{};
+    const auto read = [&](std::uint64_t offset, std::error_code& error) {
+        const auto count = file->read(offset, std::as_writable_bytes(std::span(buffer)), error);
+        return std::string(buffer.data(), count);
+    };
+    std::error_code error;
+    CHECK(read(0, error).empty());
+    CHECK(error == std::errc::no_such_file_or_directory);
+
+    // Arrivé depuis : la lecture suivante le trouve.
+    write_file(root.path() / "a.jpg", "0123456789");
+    CHECK(read(2, error) == "2345");
+    CHECK_FALSE(error);
+    CHECK(read(6, error) == "6789");
+    CHECK(read(8, error) == "89");
+    CHECK(read(100, error).empty());
+    CHECK_FALSE(error);
+    CHECK(read(0, error) == "0123");
+#ifndef _WIN32
+    // Vraiment tenu ouvert : effacé, il se lit encore.
+    std::filesystem::remove(root.path() / "a.jpg");
+    CHECK(read(4, error) == "4567");
+#endif
 }
 
 TEST_CASE("un dossier donne le chemin local de ses fichiers")

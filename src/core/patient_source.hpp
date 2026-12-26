@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -58,6 +59,11 @@ public:
     std::size_t read_range(std::string_view relative_path, std::uint64_t offset, std::span<std::byte> buffer,
                            std::error_code& error) override;
 
+    // Attend comme read_range(), et rouvre le fichier au retour.
+    [[nodiscard]] std::unique_ptr<SourceFile> open_file(std::string_view relative_path) override;
+
+    [[nodiscard]] bool is_device() const override { return source_.is_device(); }
+
     [[nodiscard]] std::optional<std::filesystem::path> local_path(std::string_view relative_path) const override
     {
         return source_.local_path(relative_path);
@@ -73,6 +79,8 @@ public:
     [[nodiscard]] std::uint64_t return_count() const override { return returns_; }
 
 private:
+    class PatientFile;
+
     // Vrai si cette erreur est celle d'un appareil qui s'en va.
     [[nodiscard]] bool is_loss(const std::error_code& error);
     [[nodiscard]] bool vanishes_soon();

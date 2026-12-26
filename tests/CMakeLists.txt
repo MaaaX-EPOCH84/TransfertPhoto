@@ -28,6 +28,7 @@ add_executable(transfertphoto_tests
     dating_test.cpp
     destination_path_test.cpp
     destination_test.cpp
+    device_reading_test.cpp
     device_test.cpp
     duplicate_decisions_test.cpp
     duplicate_situations_test.cpp
@@ -62,6 +63,7 @@ add_executable(transfertphoto_tests
     settings_test.cpp
     source_io_test.cpp
     test_files.hpp
+    tiff_structure_test.cpp
     transfer_end_to_end_test.cpp
     transfer_plan_test.cpp
     transfer_test.cpp

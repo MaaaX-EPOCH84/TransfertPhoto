@@ -83,6 +83,12 @@ public:
 
     void pause(bool paused);
 
+    // Après pause(true) : attend que la vignette en cours soit finie, son
+    // fichier refermé, quelques secondes au plus. À appeler du fil du
+    // transfert : sous Windows, un fichier ouvert ne va pas à la corbeille, et
+    // un appareil ne sert bien qu'un lecteur à la fois.
+    void wait_idle(std::stop_token stop);
+
 private:
     void run(std::stop_token stop);
 
@@ -93,6 +99,7 @@ private:
     std::mutex mutex_;
     std::condition_variable_any wake_;
     bool paused_ = false;
+    bool busy_ = false;
     std::jthread worker_;
 };
 

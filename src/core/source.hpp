@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -46,6 +47,21 @@ struct ScanResult {
     std::vector<SourceError> errors;
 };
 
+// Un fichier d'une source, tenu ouvert d'une lecture à l'autre. Sur un appareil,
+// ouvrir coûte cher : par gphoto2, GVFS télécharge alors le fichier entier.
+//
+// La source doit lui survivre. Un seul fil à la fois.
+class SourceFile {
+public:
+    SourceFile() = default;
+    SourceFile(const SourceFile&) = delete;
+    SourceFile& operator=(const SourceFile&) = delete;
+    virtual ~SourceFile() = default;
+
+    // Mêmes promesses que Source::read_range().
+    virtual std::size_t read(std::uint64_t offset, std::span<std::byte> buffer, std::error_code& error) = 0;
+};
+
 // Ce que l'inventaire et le transfert attendent d'une source : un dossier, une
 // carte, plus tard un téléphone ou un appareil photo.
 class Source {
@@ -77,6 +93,15 @@ public:
                                    std::uint64_t offset,
                                    std::span<std::byte> buffer,
                                    std::error_code& error) = 0;
+
+    // Le même fichier pour plusieurs lectures. Jamais nul : le fichier ne
+    // s'ouvre qu'à la première, qui rend l'erreur s'il manque. Par défaut,
+    // chaque lecture passe par read_range().
+    [[nodiscard]] virtual std::unique_ptr<SourceFile> open_file(std::string_view relative_path);
+
+    // Vrai pour un téléphone ou un appareil photo : chaque ouverture et chaque
+    // octet lu s'y paient, et rien n'en reste dans le cache du système.
+    [[nodiscard]] virtual bool is_device() const { return false; }
 
     std::size_t read_head(std::string_view relative_path,
                           std::span<std::byte> buffer,

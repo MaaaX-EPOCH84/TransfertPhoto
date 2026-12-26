@@ -1,5 +1,6 @@
 #include "core/dating.hpp"
 
+#include "core/device_reading.hpp"
 #include "core/media_format.hpp"
 #include "core/name_date.hpp"
 #include "core/photo_date.hpp"
@@ -69,7 +70,10 @@ Dating date_media(Source& source, const Inventory& inventory, std::stop_token st
         const auto& item = inventory.media[i];
         MediaDates dates;
 
-        const auto metadata = read_metadata_date(source, item);
+        // Exiv2, puis la question « la source a-t-elle lâché ? » : un seul
+        // fichier ouvert pour les deux.
+        KeptFileSource file(source, item.entry.relative_path);
+        const auto metadata = read_metadata_date(file, item);
         if (metadata.source_error) {
             // Un fichier illisible peut être le premier signe d'une source qui
             // s'en va : téléphone débranché, carte retirée.

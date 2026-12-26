@@ -61,6 +61,57 @@ struct PendingDirectory {
     bool hidden = false;
 };
 
+class DirectoryFile final : public SourceFile {
+public:
+    explicit DirectoryFile(fs::path path) : path_(std::move(path)) {}
+
+    std::size_t read(std::uint64_t offset, std::span<std::byte> buffer, std::error_code& error) override
+    {
+        error.clear();
+        if (!file_.is_open()) {
+            file_.open(path_, std::ios::binary);
+            position_ = 0;
+            if (!file_) {
+                file_.clear();
+                // Un flux ne dit pas pourquoi il n'a pas pu ouvrir : je distingue
+                // au moins le fichier absent du reste.
+                std::error_code status_error;
+                error = fs::exists(path_, status_error)
+                            ? std::make_error_code(std::errc::io_error)
+                            : std::make_error_code(std::errc::no_such_file_or_directory);
+                return 0;
+            }
+        }
+        if (buffer.empty())
+            return 0;
+
+        // Un déplacement au-delà de la fin réussit, et la lecture qui suit ne
+        // rend rien : c'est le comportement promis. Une lecture qui continue la
+        // précédente ne se déplace pas, et garde le tampon du flux.
+        if (offset != position_)
+            file_.seekg(static_cast<std::streamoff>(offset));
+        if (file_)
+            file_.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
+        if (file_.bad() || (file_.fail() && !file_.eof())) {
+            // Rouvert à la lecture suivante : un descripteur d'avant un
+            // débranchement ne resservira jamais.
+            file_.close();
+            file_.clear();
+            error = std::make_error_code(std::errc::io_error);
+            return 0;
+        }
+        const auto count = static_cast<std::size_t>(file_.gcount());
+        position_ = offset + count;
+        file_.clear();
+        return count;
+    }
+
+private:
+    fs::path path_;
+    std::ifstream file_;
+    std::uint64_t position_ = 0;
+};
+
 } // namespace
 
 DirectorySource::DirectorySource(fs::path root) : root_(std::move(root)) {}
@@ -194,34 +245,12 @@ std::size_t DirectorySource::read_range(std::string_view relative_path,
                                         std::span<std::byte> buffer,
                                         std::error_code& error)
 {
-    error.clear();
-    const fs::path path = root_ / from_utf8(relative_path);
+    return DirectoryFile(root_ / from_utf8(relative_path)).read(offset, buffer, error);
+}
 
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        // Un flux ne dit pas pourquoi il n'a pas pu ouvrir : je distingue au
-        // moins le fichier absent du reste.
-        std::error_code status_error;
-        error = fs::exists(path, status_error) ? std::make_error_code(std::errc::io_error)
-                                               : std::make_error_code(std::errc::no_such_file_or_directory);
-        return 0;
-    }
-    if (buffer.empty())
-        return 0;
-
-    // Un déplacement au-delà de la fin réussit, et la lecture qui suit ne rend
-    // rien : c'est le comportement promis.
-    file.seekg(static_cast<std::streamoff>(offset));
-    if (!file) {
-        error = std::make_error_code(std::errc::io_error);
-        return 0;
-    }
-    file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
-    if (file.bad()) {
-        error = std::make_error_code(std::errc::io_error);
-        return 0;
-    }
-    return static_cast<std::size_t>(file.gcount());
+std::unique_ptr<SourceFile> DirectorySource::open_file(std::string_view relative_path)
+{
+    return std::make_unique<DirectoryFile>(root_ / from_utf8(relative_path));
 }
 
 } // namespace transfertphoto

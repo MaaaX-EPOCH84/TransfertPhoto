@@ -219,9 +219,16 @@ TEST_CASE("gvfs : la meme source sert avant, pendant et apres un debranchement")
     CHECK(source->read_range("Interne/DCIM/absent.jpg", 0, buffer, error) == 0);
     CHECK(error == std::errc::no_such_file_or_directory);
 
+    CHECK(source->is_device());
+    const auto file = source->open_file("Interne/DCIM/a.jpg");
+    CHECK(file->read(4, buffer, error) == 2);
+
     fs::remove_all(root);
     CHECK_FALSE(source->is_available());
     CHECK(source->read_range("Interne/DCIM/a.jpg", 0, buffer, error) == 0);
+    CHECK(error == std::errc::no_such_device);
+    // Le fichier resté ouvert ne cache pas le départ de l'appareil.
+    CHECK(file->read(0, buffer, error) == 0);
     CHECK(error == std::errc::no_such_device);
 }
 

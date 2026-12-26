@@ -26,6 +26,8 @@ public:
                            std::span<std::byte> buffer,
                            std::error_code& error) override;
 
+    [[nodiscard]] std::unique_ptr<SourceFile> open_file(std::string_view relative_path) override;
+
     [[nodiscard]] std::optional<std::filesystem::path>
     local_path(std::string_view relative_path) const override;
 

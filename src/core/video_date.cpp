@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -52,7 +53,7 @@ bool is_type(const std::uint8_t* p, const char (&type)[5])
 class Reader {
 public:
     Reader(Source& source, std::string_view path, std::uint64_t size)
-        : source_(source), path_(path), size_(size)
+        : file_(source.open_file(path)), size_(size)
     {
     }
 
@@ -66,7 +67,7 @@ public:
             return {};
         count = static_cast<std::size_t>(std::min<std::uint64_t>(count, size_ - offset));
         Bytes bytes(count);
-        const auto read = source_.read_range(path_, offset, std::as_writable_bytes(std::span(bytes)), error_);
+        const auto read = file_->read(offset, std::as_writable_bytes(std::span(bytes)), error_);
         bytes.resize(error_ ? 0 : read);
         return bytes;
     }
@@ -79,8 +80,7 @@ public:
     }
 
 private:
-    Source& source_;
-    std::string_view path_;
+    std::unique_ptr<SourceFile> file_;
     std::uint64_t size_;
     std::error_code error_;
 };

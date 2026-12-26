@@ -6,8 +6,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -20,15 +24,23 @@ namespace transfertphoto {
 // accentué. Tout passe donc par Source::read_range, en blocs gardés en mémoire,
 // Exiv2 lisant souvent octet par octet.
 //
-// Exiv2 demande le fichier entier (mmap) pour les formats bâtis sur TIFF, la
-// plupart des RAW compris. Un fichier local est alors projeté en mémoire par
-// le système, qui ne lit que les pages touchées ; sinon il est lu en entier.
+// Exiv2 demande le fichier entier (mmap) pour les formats bâtis sur TIFF, et
+// pour les aperçus de tous les RAW. Un fichier local est alors projeté en
+// mémoire par le système, qui ne lit que les pages touchées. Celui d'un
+// téléphone ne se projette pas, et le lire en entier coûterait vingt ou trente
+// mégaoctets par photo : je rends une image du fichier où ne sont lus que les
+// répertoires et leurs valeurs, le reste à zéro. À qui cherche un aperçu de
+// demander ensuite ce qui lui manque, par load().
 //
 // Lecture seule : toute écriture échoue.
 class SourceIo final : public Exiv2::BasicIo {
 public:
     // size : la taille annoncée par le parcours de la source.
     SourceIo(Source& source, std::string relative_path, std::uint64_t size);
+
+    // Une partie du fichier seulement, vue comme un fichier : le JPEG que porte
+    // un RAF. La plage doit être dans le fichier.
+    SourceIo(Source& source, std::string relative_path, std::uint64_t start, std::uint64_t size);
     ~SourceIo() override;
 
     SourceIo(const SourceIo&) = delete;
@@ -64,14 +76,47 @@ public:
 
     static constexpr std::size_t block_size = 64 * 1024;
 
+    // Vrai si mmap() a rendu une image du fichier où il manque des octets.
+    [[nodiscard]] bool is_partial() const { return image_ && !image_whole_; }
+
+    // Lit ce qui manque de cette plage dans l'image rendue par mmap(), qui ne
+    // change pas d'adresse. Faux si la plage sort du fichier ou ne se lit pas.
+    bool load(std::uint64_t offset, std::uint64_t count);
+
+    // Lit tout le fichier : mmap() rendra désormais l'image entière.
+    bool load_all();
+
+    // Un RAF porte le JPEG de l'appareil, et l'EXIF de la photo avec lui : sa
+    // place dans le fichier, ou rien si ce n'est pas un RAF.
+    struct Range {
+        std::uint64_t start = 0;
+        std::uint64_t size = 0;
+    };
+    [[nodiscard]] static std::optional<Range> jpeg_inside_raf(Source& source, std::string_view relative_path,
+                                                              std::uint64_t size);
+
+    // L'endroit de l'image d'où viennent ces octets, qu'Exiv2 en a copiés, ou
+    // rien s'ils n'en viennent pas. Le début de la plage doit être lu.
+    [[nodiscard]] std::optional<std::uint64_t> find(std::span<const Exiv2::byte> copied) const;
+
+    // Les octets d'une plage de l'image.
+    [[nodiscard]] std::span<const Exiv2::byte> bytes(std::uint64_t offset, std::uint64_t count) const;
+
 private:
     class MappedFile;
+    struct FreeImage {
+        void operator()(Exiv2::byte* image) const noexcept { std::free(image); }
+    };
 
     bool load_block(std::uint64_t index);
+    [[nodiscard]] bool has_image_block(std::uint64_t index) const;
+    void make_image();
 
     Source& source_;
     std::string relative_path_;
+    std::uint64_t start_ = 0;
     std::uint64_t size_;
+    std::unique_ptr<SourceFile> file_;
 
     std::uint64_t position_ = 0;
     bool open_ = false;
@@ -83,10 +128,12 @@ private:
     std::uint64_t block_index_ = 0;
     bool block_loaded_ = false;
 
-    // Ce que mmap() a rendu : une projection du fichier local, ou sa copie.
+    // Ce que mmap() a rendu : une projection du fichier local, ou son image,
+    // lue par blocs et gardée jusqu'au bout, Exiv2 la redemandant sans cesse.
     std::unique_ptr<MappedFile> mapped_;
-    std::vector<Exiv2::byte> whole_;
-    bool whole_loaded_ = false;
+    std::unique_ptr<Exiv2::byte[], FreeImage> image_;
+    std::vector<bool> image_blocks_;
+    bool image_whole_ = false;
 };
 
 } // namespace transfertphoto

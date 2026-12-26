@@ -858,6 +858,8 @@ void MainFrame::start_transfer(const TransferPlan& plan, const Launch& launch)
     worker_ = std::jthread([this, shared_plan, from_device = source_is_device_,
                             confirmed = launch.permanent_deletion_confirmed, source_name = source_name_,
                             started = now()](std::stop_token stop) {
+        if (thumbnails_)
+            thumbnails_->wait_idle(stop);
         SystemDeleter deleter;
         auto last = std::chrono::steady_clock::now() - std::chrono::seconds(1);
         // Le téléphone débranché en cours de route s'attend, comme à l'analyse.
