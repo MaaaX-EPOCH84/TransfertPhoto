@@ -81,6 +81,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(transfertphoto_tests PRIVATE gvfs_devices_test.cpp)
 elseif(WIN32)
     target_sources(transfertphoto_tests PRIVATE fake_wpd.hpp wpd_test.cpp)
+elseif(APPLE)
+    enable_language(OBJCXX)
+    set_target_properties(transfertphoto_tests PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
+    target_sources(transfertphoto_tests PRIVATE icc_test.mm)
 endif()
 target_link_libraries(transfertphoto_tests PRIVATE
     transfertphoto::core

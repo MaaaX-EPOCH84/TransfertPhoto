@@ -146,6 +146,18 @@ TEST_CASE("un telephone verrouille est un appareil absent")
     }
 }
 
+TEST_CASE("un appareil qui dresse sa liste se dit absent, et en preparation")
+{
+    Pixel phone;
+    phone.device->preparing = true;
+    CHECK_FALSE(phone.source->is_available());
+    CHECK(phone.source->is_preparing());
+    phone.device->preparing = false;
+    CHECK(phone.source->is_available());
+    CHECK_FALSE(phone.source->is_preparing());
+    CHECK(phone.source->return_count() == 0);
+}
+
 TEST_CASE("un appareil absent ne coute aucune question")
 {
     Pixel phone;

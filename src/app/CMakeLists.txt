@@ -32,6 +32,7 @@ target_link_libraries(TransfertPhoto PRIVATE
 
 set_target_properties(TransfertPhoto PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
     MACOSX_BUNDLE_BUNDLE_NAME "TransfertPhoto"
     MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.maaax-epoch84.transfertphoto"
     MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"

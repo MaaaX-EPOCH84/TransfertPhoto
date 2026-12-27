@@ -19,13 +19,6 @@ std::error_code no_such_file()
     return std::make_error_code(std::errc::no_such_file_or_directory);
 }
 
-bool is_dcim(std::string_view name)
-{
-    constexpr std::string_view dcim = "dcim";
-    return std::ranges::equal(name, dcim, {},
-                              [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
-}
-
 // Un nom que Windows accepte. Un « : » surtout ne doit pas passer : il y
 // désigne un flux caché d'un autre fichier.
 std::string usable_name(std::string_view name)
@@ -51,6 +44,13 @@ std::string numbered(const std::string& name, unsigned number)
 }
 
 } // namespace
+
+bool is_dcim(std::string_view name)
+{
+    constexpr std::string_view dcim = "dcim";
+    return std::ranges::equal(name, dcim, {},
+                              [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+}
 
 // Une connexion, et ce qu'on y a déjà vu. Les identifiants ne valent rien dans
 // une autre : tout part avec elle.

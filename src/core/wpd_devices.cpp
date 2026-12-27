@@ -22,7 +22,6 @@
 #include <array>
 #include <optional>
 #include <string_view>
-#include <tuple>
 #include <utility>
 
 using Microsoft::WRL::ComPtr;
@@ -162,11 +161,7 @@ std::vector<PresentDevice> present_devices(const GUID& interface_class)
 
 std::vector<DeviceInfo> WpdCatalog::connected()
 {
-    struct Found {
-        DeviceInfo info;
-        std::string serial;
-    };
-    std::vector<Found> found;
+    std::vector<ConnectedDevice> found;
     std::map<std::wstring, Known> known;
     ComPtr<IPortableDeviceManager> manager;
 
@@ -194,30 +189,12 @@ std::vector<DeviceInfo> WpdCatalog::connected()
                                                                         reinterpret_cast<BYTE*>(&flag), &size, &type))
                                    && type == REG_DWORD && flag != 0;
         }
-        // Un téléphone peut offrir deux interfaces ; une seule entrée suffit.
-        const bool twice = std::ranges::any_of(found, [&](const Found& other) { return other.info.id == identity->id; });
-        if (!details.mass_storage && !twice)
+        if (!details.mass_storage)
             found.push_back({{identity->id, details.name.empty() ? "Téléphone ou appareil photo" : details.name},
                              identity->serial});
     }
     known_ = std::move(known);
-
-    std::vector<DeviceInfo> devices;
-    for (const auto& one : found) {
-        auto info = one.info;
-        // Deux appareils du même nom : la fin de leur numéro de série les
-        // distingue.
-        const auto same_name =
-            std::ranges::count_if(found, [&](const Found& other) { return other.info.name == one.info.name; });
-        const auto& tail = one.serial.empty() ? one.info.id : one.serial;
-        if (same_name > 1)
-            info.name += " (…" + tail.substr(tail.size() - std::min<std::size_t>(4, tail.size())) + ")";
-        devices.push_back(std::move(info));
-    }
-    std::ranges::sort(devices, [](const DeviceInfo& a, const DeviceInfo& b) {
-        return std::tie(a.name, a.id) < std::tie(b.name, b.id);
-    });
-    return devices;
+    return devices_to_show(found);
 }
 
 std::unique_ptr<Source> WpdCatalog::open(const DeviceInfo& device)

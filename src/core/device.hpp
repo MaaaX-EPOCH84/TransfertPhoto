@@ -21,6 +21,17 @@ struct DeviceInfo {
     friend bool operator==(const DeviceInfo&, const DeviceInfo&) = default;
 };
 
+// Un appareil branché, et son numéro de série s'il en a un.
+struct ConnectedDevice {
+    DeviceInfo info;
+    std::string serial;
+};
+
+// La liste à montrer, dans l'ordre des noms. Un appareil vu deux fois n'y est
+// qu'une ; à deux appareils du même nom s'ajoute la fin de leur numéro de
+// série, ou de leur identité.
+[[nodiscard]] std::vector<DeviceInfo> devices_to_show(const std::vector<ConnectedDevice>& found);
+
 // Les appareils que voit le système.
 class DeviceCatalog {
 public:
@@ -39,8 +50,8 @@ public:
     [[nodiscard]] virtual std::unique_ptr<Source> open(const DeviceInfo& device) = 0;
 };
 
-// Le catalogue de ce système, ou rien là où les appareils ne sont pas encore
-// gérés : seuls les dossiers y servent de source.
+// Le catalogue de ce système, à demander dans le fil principal ; ou rien là où
+// les appareils ne sont pas gérés : seuls les dossiers y servent de source.
 [[nodiscard]] std::unique_ptr<DeviceCatalog> system_device_catalog();
 
 } // namespace transfertphoto

@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 // Noms de tests sans accents : voir version_test.cpp.
 
@@ -234,11 +235,23 @@ TEST_CASE("un dossier local supprime pour de bon quand on le lui demande")
     CHECK(source.remove_permanently("a.jpg"));
 }
 
-TEST_CASE("le catalogue du systeme n'existe que la ou les appareils sont geres")
+TEST_CASE("les trois systemes ont un catalogue d'appareils")
 {
-#if defined(__linux__) || defined(_WIN32)
     CHECK(system_device_catalog() != nullptr);
-#else
-    CHECK(system_device_catalog() == nullptr);
-#endif
+}
+
+TEST_CASE("deux appareils du meme nom se distinguent dans la liste")
+{
+    CHECK(devices_to_show({}).empty());
+    // Par la fin du numéro de série, ou de l'identité ; un appareil vu deux
+    // fois ne compte qu'une.
+    const std::vector<ConnectedDevice> found{{{"b", "iPhone"}, "SERIE1234"},
+                                             {{"c-5678", "iPhone"}, ""},
+                                             {{"a", "Pixel"}, "XYZ"},
+                                             {{"a", "Pixel"}, "XYZ"}};
+    CHECK(devices_to_show(found)
+          == std::vector<DeviceInfo>{{"a", "Pixel"}, {"b", "iPhone (…1234)"}, {"c-5678", "iPhone (…5678)"}});
+    // Une série plus courte que ce qu'on en montre.
+    CHECK(devices_to_show({{{"a", "Pixel"}, "7"}, {{"b", "Pixel"}, "8"}})
+          == std::vector<DeviceInfo>{{"a", "Pixel (…7)"}, {"b", "Pixel (…8)"}});
 }

@@ -133,6 +133,11 @@ public:
         return std::make_error_code(std::errc::operation_not_supported);
     }
 
+    // Vrai tant que l'appareil est là mais dresse encore la liste de ses
+    // photos : is_available() est faux, et il n'y a qu'à patienter. Ne demande
+    // rien à l'appareil.
+    [[nodiscard]] virtual bool is_preparing() const { return false; }
+
     // Combien de fois la source est partie puis revenue, pour celle dont on
     // attend le retour (patient_source.hpp). Quand ce nombre change, un fichier
     // lu pour partie avant et pour partie après n'est peut-être plus le même.

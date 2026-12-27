@@ -68,6 +68,7 @@ private:
     void use_source_folder(const wxString& folder);
     void use_source_device(const DeviceInfo& device);
     void show_waiting(bool waiting, bool transferring);
+    void say_what_is_awaited();
     void show_thumbnails_waiting(bool waiting);
     [[nodiscard]] bool device_connected();
     void watch_device();
@@ -92,6 +93,8 @@ private:
     // voit arriver. Rien tant qu'on n'a pas regardé.
     std::optional<bool> device_present_;
     wxTimer device_timer_;
+    // Le travail en cours attend l'appareil ; vrai si c'est un transfert.
+    std::optional<bool> awaited_by_transfer_;
 
     wxButton* source_button_ = nullptr;
     wxButton* destination_button_ = nullptr;

@@ -16,8 +16,8 @@ namespace transfertphoto {
 
 // Un appareil qui ne se présente pas comme un système de fichiers : il donne
 // des objets, qu'un identifiant désigne et qui en contiennent d'autres. C'est
-// le cas de WPD, sous Windows. Tout ce qui ne dépend pas du système est ici,
-// et s'éprouve donc partout.
+// le cas de WPD, sous Windows, et d'ImageCaptureCore, sous macOS. Tout ce qui
+// ne dépend pas du système est ici, et s'éprouve donc partout.
 
 // Un fichier, un dossier ou une mémoire de l'appareil.
 struct DeviceObject {
@@ -67,9 +67,16 @@ public:
     // D'après la liste du système, sans rien demander à l'appareil.
     [[nodiscard]] virtual bool is_present() const = 0;
 
-    // Nul si l'appareil n'est pas là ou refuse.
+    // Nul si l'appareil n'est pas là, refuse, ou n'est pas encore prêt.
     [[nodiscard]] virtual std::shared_ptr<DeviceSession> connect() = 0;
+
+    // Voir Source::is_preparing().
+    [[nodiscard]] virtual bool is_preparing() const { return false; }
 };
+
+// Le nom du dossier où les appareils rangent leurs photos, sans égard à la
+// casse.
+[[nodiscard]] bool is_dcim(std::string_view name);
 
 // La source d'un tel appareil. Ses chemins commencent par le nom de la
 // mémoire : « Internal storage/DCIM/Camera/IMG_0001.jpg ». Comme par GVFS, elle
@@ -90,6 +97,7 @@ public:
     [[nodiscard]] std::string display_name() const override { return name_; }
     [[nodiscard]] bool is_available() const override;
     [[nodiscard]] bool is_device() const override { return true; }
+    [[nodiscard]] bool is_preparing() const override { return connector_->is_preparing(); }
     ScanResult scan(const std::function<void(const SourceEntry&)>& on_entry, std::stop_token stop) override;
     std::size_t read_range(std::string_view relative_path, std::uint64_t offset, std::span<std::byte> buffer,
                            std::error_code& error) override;

@@ -265,6 +265,7 @@ void MainFrame::sync_options()
 
 void MainFrame::set_running(bool running)
 {
+    awaited_by_transfer_.reset();
     analyse_->Enable(!running);
     stop_->Enable(running);
     source_picker_->Enable(!running);
@@ -426,18 +427,32 @@ void MainFrame::use_source_device(const DeviceInfo& device)
 // Le travail en cours s'est arrêté sur un appareil absent, ou le retrouve.
 void MainFrame::show_waiting(bool waiting, bool transferring)
 {
+    awaited_by_transfer_.reset();
     if (!worker_.joinable())
         return;
-    const auto name = fr("« ") + fr(source_name_) + fr(" »");
     if (waiting) {
-        phase_->SetLabel(fr("En attente de ") + name + fr(" : branchez-le et déverrouillez-le. ")
-                         + (transferring ? fr("Le transfert") : fr("L'analyse"))
-                         + fr(" continuera dès qu'il sera là."));
+        awaited_by_transfer_ = transferring;
+        say_what_is_awaited();
         set_stop_label(fr("Abandonner"));
     } else {
-        phase_->SetLabel(name + fr(" est là : reprise…"));
+        phase_->SetLabel(fr("« ") + fr(source_name_) + fr(" » est là : reprise…"));
         set_stop_label(fr("Arrêter"));
     }
+}
+
+// Le branchement, ou la fin de la liste des photos, que macOS dresse avant de
+// rien montrer : quelques minutes pour un gros téléphone. Redit à chaque tour,
+// l'un suivant l'autre.
+void MainFrame::say_what_is_awaited()
+{
+    const auto name = fr("« ") + fr(source_name_) + fr(" »");
+    const auto label =
+        source_->is_preparing()
+            ? name + fr(" prépare la liste de ses photos. Cela peut prendre quelques minutes.")
+            : fr("En attente de ") + name + fr(" : branchez-le et déverrouillez-le. ")
+                  + (*awaited_by_transfer_ ? fr("Le transfert") : fr("L'analyse")) + fr(" continuera dès qu'il sera là.");
+    if (phase_->GetLabel() != label)
+        phase_->SetLabel(label);
 }
 
 // Passe par la liste des appareils, qui ne leur demande rien : dans le fil de la
@@ -454,6 +469,8 @@ bool MainFrame::device_connected()
 // arrive.
 void MainFrame::watch_device()
 {
+    if (awaited_by_transfer_ && worker_.joinable() && !worker_.get_stop_token().stop_requested())
+        say_what_is_awaited();
     if (!devices_ || !source_device_ || session_ || worker_.joinable())
         return;
     const bool present = device_connected();

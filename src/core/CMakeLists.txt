@@ -109,8 +109,12 @@ endif()
 # et COM sous Windows ; sous Linux, rien à lier.
 if(APPLE)
     enable_language(OBJCXX)
-    target_sources(transfertphoto_core PRIVATE trash_mac.mm)
-    target_link_libraries(transfertphoto_core PRIVATE "-framework Foundation")
+    # target_compile_features() ne parle que du C++ : la norme de
+    # l'Objective-C++ se dit à part.
+    set_target_properties(transfertphoto_core PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
+    # Les téléphones et appareils photo, par ImageCaptureCore.
+    target_sources(transfertphoto_core PRIVATE icc_devices.hpp icc_devices.mm icc_hub.hpp trash_mac.mm)
+    target_link_libraries(transfertphoto_core PRIVATE "-framework Foundation" "-framework ImageCaptureCore")
 elseif(WIN32)
     target_link_libraries(transfertphoto_core PRIVATE ole32 shell32 uuid)
     # Les téléphones et appareils photo : WPD par COM, leur liste par le

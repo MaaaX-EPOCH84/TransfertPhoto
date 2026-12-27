@@ -39,6 +39,7 @@ public:
     std::chrono::system_clock::time_point modified{std::chrono::seconds(1'720'000'000)};
     bool plugged = true;
     bool locked = false; // les mémoires se montrent, vides
+    bool preparing = false; // il dresse encore la liste de ses photos
     bool can_delete = true;
     int plugs = 1;    // combien de fois il a été branché
     int sessions = 0; // connexions ouvertes
@@ -219,9 +220,10 @@ class FakeObjectConnector final : public transfertphoto::DeviceConnector {
 public:
     explicit FakeObjectConnector(std::shared_ptr<FakeObjectDevice> device) : device_(std::move(device)) {}
     bool is_present() const override { return device_->plugged; }
+    bool is_preparing() const override { return device_->preparing; }
     std::shared_ptr<transfertphoto::DeviceSession> connect() override
     {
-        if (!device_->plugged)
+        if (!device_->plugged || device_->preparing)
             return nullptr;
         ++device_->sessions;
         return std::make_shared<FakeObjectSession>(device_);
