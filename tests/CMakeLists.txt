@@ -28,6 +28,7 @@ add_executable(transfertphoto_tests
     dating_test.cpp
     destination_path_test.cpp
     destination_test.cpp
+    device_end_to_end_test.cpp
     device_reading_test.cpp
     device_test.cpp
     duplicate_decisions_test.cpp

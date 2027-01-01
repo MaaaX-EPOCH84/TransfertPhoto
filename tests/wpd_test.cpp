@@ -433,6 +433,9 @@ TEST_CASE("les appareils de Windows se listent")
     std::byte buffer[4]{};
     CHECK(source->read_range("DCIM/a.jpg", 0, buffer, error) == 0);
     CHECK(error == std::errc::no_such_device);
+    // Branché ou non, seul un iPhone peut convertir ses photos.
+    CHECK_FALSE(source->may_convert_photos());
+    CHECK(catalog.open({"usb:VID_05AC:ABSENT", "Un iPhone absent"})->may_convert_photos());
 }
 
 TEST_CASE("le Plug and Play donne un appareil et son parent")

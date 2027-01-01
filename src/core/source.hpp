@@ -138,6 +138,12 @@ public:
     // rien à l'appareil.
     [[nodiscard]] virtual bool is_preparing() const { return false; }
 
+    // Vrai pour un iPhone ou un iPad qui peut fabriquer une copie JPEG de ses
+    // photos HEIC et la donner à leur place, selon un de ses réglages. Rien ne
+    // distingue une telle copie d'un JPEG pris tel quel : ni les doublons ni la
+    // relecture ne la voient, il n'y a qu'à prévenir.
+    [[nodiscard]] virtual bool may_convert_photos() const { return false; }
+
     // Combien de fois la source est partie puis revenue, pour celle dont on
     // attend le retour (patient_source.hpp). Quand ce nombre change, un fichier
     // lu pour partie avant et pour partie après n'est peut-être plus le même.

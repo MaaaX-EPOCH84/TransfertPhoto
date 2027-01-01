@@ -92,6 +92,9 @@ public:
 
     bool is_present() const override { return interface_name().has_value(); }
 
+    // Je prends par WPD ce que l'iPhone veut bien donner.
+    bool may_convert_photos() const override { return is_apple_device(id_); }
+
     std::shared_ptr<DeviceSession> connect() override
     {
         const auto name = interface_name();

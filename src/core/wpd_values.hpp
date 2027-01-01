@@ -30,6 +30,10 @@ struct WpdIdentity {
 // des appareils : ils se choisissent comme des dossiers.
 [[nodiscard]] std::optional<WpdIdentity> wpd_identity(const std::vector<std::string>& devices);
 
+// Vrai pour un iPhone ou un iPad, d'après l'id qu'a rendu wpd_identity() : le
+// fabricant USB y est toujours, avec ou sans numéro de série.
+[[nodiscard]] bool is_apple_device(std::string_view id);
+
 // Une date au format VT_DATE : des jours depuis le 30 décembre 1899, l'heure
 // en fraction. Rien si elle ne tient pas dans un calendrier.
 [[nodiscard]] std::optional<LocalDateTime> from_variant_date(double days);

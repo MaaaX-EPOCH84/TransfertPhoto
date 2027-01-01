@@ -1,5 +1,6 @@
 #include "result_dialog.hpp"
 
+#include "labels.hpp"
 #include "text.hpp"
 
 #include <wx/button.h>
@@ -111,7 +112,7 @@ const MediaItem& media_of(const Analysis& analysis, const FileRef& file)
 } // namespace
 
 void show_result(wxWindow* parent, const TransferSession& session, const TransferPlan& plan, const TransferRun& run,
-                 const std::filesystem::path& destination_root)
+                 const Source& source, const std::filesystem::path& destination_root)
 {
     const auto& analysis = session.analysis();
     const auto& report = run.report;
@@ -151,6 +152,12 @@ void show_result(wxWindow* parent, const TransferSession& session, const Transfe
         for (const auto& companion : file.companions)
             original(companion);
     }
+    // Converti à la volée, un fichier n'a pas la taille que l'iPhone annonçait,
+    // et la copie le croit changé depuis l'analyse.
+    const auto changed = [](const CopiedFile& file) { return file.outcome == CopyResult::Outcome::changed; };
+    const bool conversion_suspected =
+        source.may_convert_photos()
+        && std::ranges::any_of(report.files, changed, &FileTransfer::media);
     const auto failed = report.failures().size();
     const auto not_reached = plan.operations.size() - std::min(plan.operations.size(), report.files.size());
 
@@ -228,6 +235,9 @@ void show_result(wxWindow* parent, const TransferSession& session, const Transfe
     if (failed > 0)
         summary << fr("En échec : ") << failed
                 << (failed == 1 ? fr(", sa source est intacte.") : fr(", leur source est intacte.")) << "\n";
+    if (conversion_suspected)
+        summary << fr("Des photos n'ont pas la taille annoncée. ") << conversion_text(fr(source.display_name()))
+                << "\n" << keep_originals_text() << "\n";
     if (not_reached > 0)
         summary << fr("Pas atteintes, restées sur la source : ") << not_reached << "\n";
     if (moving)

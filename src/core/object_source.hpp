@@ -72,6 +72,9 @@ public:
 
     // Voir Source::is_preparing().
     [[nodiscard]] virtual bool is_preparing() const { return false; }
+
+    // Voir Source::may_convert_photos().
+    [[nodiscard]] virtual bool may_convert_photos() const { return false; }
 };
 
 // Le nom du dossier où les appareils rangent leurs photos, sans égard à la
@@ -98,6 +101,7 @@ public:
     [[nodiscard]] bool is_available() const override;
     [[nodiscard]] bool is_device() const override { return true; }
     [[nodiscard]] bool is_preparing() const override { return connector_->is_preparing(); }
+    [[nodiscard]] bool may_convert_photos() const override { return connector_->may_convert_photos(); }
     ScanResult scan(const std::function<void(const SourceEntry&)>& on_entry, std::stop_token stop) override;
     std::size_t read_range(std::string_view relative_path, std::uint64_t offset, std::span<std::byte> buffer,
                            std::error_code& error) override;

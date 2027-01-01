@@ -185,6 +185,14 @@ std::string name_of(const DeviceMount& mount, const fs::path& usb_devices)
     return mount.kind == MountKind::afc ? "iPhone ou iPad" : spaced(mount.host);
 }
 
+// Un iPhone ou un iPad lu comme un appareil photo peut convertir ce qu'il
+// envoie ; par afc, ce sont ses fichiers mêmes. GVFS commence le nom du montage
+// par le fabricant, « Apple_Inc. ».
+bool may_convert(const DeviceMount& mount)
+{
+    return mount.kind == MountKind::gphoto2 && starts_with_ignoring_case(mount.host, "Apple");
+}
+
 std::error_code no_such_device()
 {
     return std::make_error_code(std::errc::no_such_device);
@@ -194,7 +202,10 @@ class GvfsSource final : public Source {
 public:
     // Un montage vide est celui d'un appareil qui ne peut pas exister ici :
     // identité venue d'un autre système, réglages abîmés.
-    GvfsSource(fs::path mount, std::string name) : mount_(std::move(mount)), name_(std::move(name)), files_(mount_) {}
+    GvfsSource(fs::path mount, std::string name, bool converting)
+        : mount_(std::move(mount)), name_(std::move(name)), converting_(converting), files_(mount_)
+    {
+    }
 
     std::string display_name() const override { return name_; }
 
@@ -249,6 +260,8 @@ public:
     }
 
     bool is_device() const override { return true; }
+
+    bool may_convert_photos() const override { return converting_; }
 
     std::error_code remove_permanently(std::string_view relative_path) override
     {
@@ -345,6 +358,7 @@ private:
 
     fs::path mount_;
     std::string name_;
+    bool converting_;
     DirectorySource files_;
 };
 
@@ -409,7 +423,9 @@ std::vector<DeviceInfo> GvfsCatalog::connected()
 
 std::unique_ptr<Source> GvfsCatalog::open(const DeviceInfo& device)
 {
-    return std::make_unique<GvfsSource>(parse_mount(device.id) ? mounts_ / device.id : fs::path(), device.name);
+    const auto mount = parse_mount(device.id);
+    return std::make_unique<GvfsSource>(mount ? mounts_ / device.id : fs::path(), device.name,
+                                        mount && may_convert(*mount));
 }
 
 } // namespace transfertphoto

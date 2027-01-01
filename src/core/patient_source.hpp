@@ -71,6 +71,8 @@ public:
 
     [[nodiscard]] bool has_trash() const override { return source_.has_trash(); }
 
+    [[nodiscard]] bool may_convert_photos() const override { return source_.may_convert_photos(); }
+
     // Attend le retour de l'appareil, mais ne recommence pas d'elle-même :
     // rend std::errc::no_such_device, et return_count() a augmenté. À
     // l'appelant de revérifier le fichier avant de réessayer.

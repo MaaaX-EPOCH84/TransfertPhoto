@@ -21,6 +21,13 @@
 
 namespace test_support {
 
+// Ce qu'un iPhone réglé sur « Automatique » donne à la place d'une photo.
+struct FakeConversion {
+    std::string name;
+    std::string content;
+    std::optional<std::uint64_t> announced; // la taille annoncée, si elle est fausse
+};
+
 struct FakeObject {
     std::string path; // celui du vrai appareil, qui peut être en double
     std::string name;
@@ -30,17 +37,20 @@ struct FakeObject {
     std::string content;
     std::size_t parent = 0; // rang dans la liste ; 0 pour une mémoire
     std::error_code failure; // à la lecture, ou au parcours pour un dossier
+    std::optional<FakeConversion> conversion;
 };
 
 class FakeObjectDevice {
 public:
     // Le rang 0 est l'appareil lui-même.
-    std::vector<std::optional<FakeObject>> objects{FakeObject{{}, "appareil", true, false, true, {}, 0, {}}};
+    std::vector<std::optional<FakeObject>> objects{FakeObject{{}, "appareil", true, false, true, {}, 0, {}, {}}};
     std::chrono::system_clock::time_point modified{std::chrono::seconds(1'720'000'000)};
     bool plugged = true;
     bool locked = false; // les mémoires se montrent, vides
     bool preparing = false; // il dresse encore la liste de ses photos
     bool can_delete = true;
+    bool apple = false;     // peut convertir, quel que soit son réglage
+    bool automatic = false; // et le fait
     int plugs = 1;    // combien de fois il a été branché
     int sessions = 0; // connexions ouvertes
     int questions = 0;
@@ -69,6 +79,12 @@ public:
         object.name = std::move(name);
         object.content = std::move(content);
         return add(parent, std::move(object));
+    }
+
+    // Ce qu'il donne à lire, converti ou non.
+    [[nodiscard]] const std::string& sent(const FakeObject& object) const
+    {
+        return automatic && object.conversion ? object.conversion->content : object.content;
     }
 
     void unplug() { plugged = false; }
@@ -167,12 +183,13 @@ private:
             const auto& object = *device.objects[*rank];
             if (error = object.failure; error)
                 return 0;
-            if (offset >= object.content.size())
+            const auto& content = device.sent(object);
+            if (offset >= content.size())
                 return 0;
             const auto start = static_cast<std::size_t>(offset);
-            const auto count = std::min(buffer.size(), object.content.size() - start);
+            const auto count = std::min(buffer.size(), content.size() - start);
             for (std::size_t i = 0; i < count; ++i)
-                buffer[i] = static_cast<std::byte>(object.content[start + i]);
+                buffer[i] = static_cast<std::byte>(content[start + i]);
             return count;
         }
 
@@ -207,7 +224,11 @@ private:
         result.folder = object.folder;
         result.hidden = object.hidden;
         if (object.sized && !object.folder)
-            result.size = object.content.size();
+            result.size = device_->sent(object).size();
+        if (device_->automatic && object.conversion) {
+            result.name = object.conversion->name;
+            result.size = object.conversion->announced.value_or(object.conversion->content.size());
+        }
         result.modified = device_->modified;
         return result;
     }
@@ -221,6 +242,7 @@ public:
     explicit FakeObjectConnector(std::shared_ptr<FakeObjectDevice> device) : device_(std::move(device)) {}
     bool is_present() const override { return device_->plugged; }
     bool is_preparing() const override { return device_->preparing; }
+    bool may_convert_photos() const override { return device_->apple; }
     std::shared_ptr<transfertphoto::DeviceSession> connect() override
     {
         if (!device_->plugged || device_->preparing)

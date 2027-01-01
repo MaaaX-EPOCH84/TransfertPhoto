@@ -20,4 +20,10 @@ namespace transfertphoto::app {
 [[nodiscard]] wxString choice_text(WithinSourceChoice choice, TransferMode mode);
 [[nodiscard]] wxString choice_text(WithinDestinationChoice choice);
 
+// Un iPhone qui peut donner des copies JPEG à la place des originaux
+// (Source::may_convert_photos()) : ce qu'il risque de faire, et le réglage qui
+// l'en empêche.
+[[nodiscard]] wxString conversion_text(const wxString& device_name);
+[[nodiscard]] wxString keep_originals_text();
+
 } // namespace transfertphoto::app

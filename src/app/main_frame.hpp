@@ -108,6 +108,8 @@ private:
     wxGauge* gauge_ = nullptr;
     wxStaticText* phase_ = nullptr;
     wxStaticText* summary_ = nullptr;
+    // Ce qu'il faut savoir de l'appareil avant de transférer ; caché sinon.
+    wxStaticText* notice_ = nullptr;
     wxButton* select_all_ = nullptr;
     wxButton* select_none_ = nullptr;
     wxStaticText* selection_ = nullptr;

@@ -134,6 +134,18 @@ TEST_CASE("gvfs : un iPhone monte deux fois n'est montre que par afc")
     CHECK(devices[1] == DeviceInfo{iphone, "iPhone ou iPad"});
 }
 
+TEST_CASE("gvfs : seul un iPhone lu comme un appareil photo peut convertir ses photos")
+{
+    Desk desk;
+    const auto may_convert = [&](const std::string& id) { return desk.catalog.open({id, "x"})->may_convert_photos(); };
+    // Branché ou non : la fenêtre le demande à la source, pas au montage.
+    CHECK(may_convert(iphone_ptp));
+    CHECK_FALSE(may_convert(iphone));
+    CHECK_FALSE(may_convert(pixel));
+    CHECK_FALSE(may_convert("gphoto2:host=Canon_Inc._Canon_Digital_Camera"));
+    CHECK_FALSE(may_convert("usb:VID_05AC:0000"));
+}
+
 TEST_CASE("gvfs : deux appareils du meme modele se distinguent")
 {
     Desk desk;

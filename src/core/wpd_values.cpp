@@ -64,6 +64,13 @@ std::optional<WpdIdentity> wpd_identity(const std::vector<std::string>& devices)
     return WpdIdentity{upper(whole), {}};
 }
 
+bool is_apple_device(std::string_view id)
+{
+    // « usb:VID_05AC:… », ou « USB\VID_05AC&PID_… » sans numéro de série. Le
+    // reste de l'identifiant est libre : je ne regarde que le début.
+    return id.starts_with("usb:VID_05AC:") || id.starts_with("USB\\VID_05AC&");
+}
+
 std::optional<LocalDateTime> from_variant_date(double days)
 {
     // Du 1er janvier 1900 à la fin de 9999.

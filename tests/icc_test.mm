@@ -975,6 +975,8 @@ TEST_CASE("les appareils de macOS se listent")
         const auto source = catalog.open({"usb:0000:ABSENT", "Un appareil absent"});
         REQUIRE(source);
         CHECK_FALSE(source->is_available());
+        // Les originaux sont demandés : rien à craindre d'un iPhone ici.
+        CHECK_FALSE(source->may_convert_photos());
         CHECK_FALSE(source->is_preparing());
         std::error_code error;
         std::byte buffer[4]{};

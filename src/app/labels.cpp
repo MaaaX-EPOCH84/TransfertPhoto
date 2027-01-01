@@ -79,4 +79,21 @@ wxString choice_text(WithinDestinationChoice choice)
     return {};
 }
 
+// Espaces insécables dans les guillemets : ces textes passent à la ligne d'eux-mêmes
+// dans une boîte de message, qui couperait juste après « .
+wxString conversion_text(const wxString& device_name)
+{
+    return fr("«\u00a0") + device_name + fr("\u00a0» peut envoyer des copies JPEG à la place des photos d'origine.");
+}
+
+wxString keep_originals_text()
+{
+    // Les libellés d'Apple ont changé d'une version d'iOS à l'autre, et Photos a
+    // rejoint « Apps » avec iOS 18 : je donne les deux.
+    return fr("Pour l'éviter, sur l'appareil, ouvrir Réglages > Photos (ou Réglages > Apps > Photos), tout en bas, "
+              "à «\u00a0Transfert vers Mac ou PC\u00a0».\n"
+              "Y choisir «\u00a0Fichiers d'origine\u00a0» (ou «\u00a0Conserver les originaux\u00a0») au lieu "
+              "d'«\u00a0Automatique\u00a0», puis analyser de nouveau.");
+}
+
 } // namespace transfertphoto::app

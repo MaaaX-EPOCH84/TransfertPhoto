@@ -1,5 +1,6 @@
 #include "recap_dialog.hpp"
 
+#include "labels.hpp"
 #include "text.hpp"
 
 #include "core/media_format.hpp"
@@ -356,6 +357,11 @@ std::optional<Launch> show_recap(wxWindow* parent, const TransferSession& sessio
             if (options.trash_set_aside && source_permanent)
                 first << fr("\nLes photos écartées d'une série ne le sont qu'une fois une photo gardée de cette "
                             "série arrivée.");
+            // Déjà dit après l'analyse, redit ici : ensuite, il sera trop tard.
+            if (source_permanent && source.may_convert_photos())
+                first << "\n\n" << fr("Attention : ") << conversion_text(fr(source.display_name()))
+                      << fr(" L'original serait alors perdu, et seule sa copie JPEG resterait.\n")
+                      << keep_originals_text();
             wxMessageDialog ask_first(&dialog, first, fr("Suppression définitive"),
                                       wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
             ask_first.SetYesNoLabels(fr("Continuer"), fr("Annuler"));

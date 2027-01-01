@@ -54,6 +54,7 @@ public:
     {
         return source_.remove_permanently(relative_path);
     }
+    [[nodiscard]] bool may_convert_photos() const override { return source_.may_convert_photos(); }
     [[nodiscard]] std::uint64_t return_count() const override { return source_.return_count(); }
 
 protected:

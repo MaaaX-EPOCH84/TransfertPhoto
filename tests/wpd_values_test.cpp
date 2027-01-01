@@ -12,6 +12,7 @@
 // appareil réel n'a servi à les relever.
 
 using transfertphoto::from_variant_date;
+using transfertphoto::is_apple_device;
 using transfertphoto::LocalDateTime;
 using transfertphoto::wpd_identity;
 
@@ -46,6 +47,23 @@ TEST_CASE("sans numero de serie un appareil Windows tient a son port")
     const auto behind_hub = wpd_identity({R"(USB\VID_04A9&PID_3218\6&77&0&1)", R"(USB\VID_05E3&PID_0610\HUB123)"});
     REQUIRE(behind_hub);
     CHECK(behind_hub->serial.empty());
+}
+
+TEST_CASE("un iPhone se reconnait sous Windows, avec ou sans numero de serie")
+{
+    const auto apple = [](const std::vector<std::string>& devices) {
+        const auto identity = wpd_identity(devices);
+        REQUIRE(identity);
+        return is_apple_device(identity->id);
+    };
+    CHECK(apple({R"(USB\VID_05AC&PID_12A8&MI_00\6&2F3A&0&0000)", R"(USB\VID_05AC&PID_12A8\000080300012ABCD)"}));
+    CHECK(apple({R"(usb\vid_05ac&pid_12a8\000080300012abcd)"}));
+    CHECK(apple({R"(USB\VID_05AC&PID_12A8\5&1C3E&0&2)"}));
+    CHECK_FALSE(apple({R"(USB\VID_18D1&PID_4EE1\28021FDH2000AB)"}));
+    // « 05AC » ailleurs que chez le fabricant ne fait pas un iPhone.
+    CHECK_FALSE(apple({R"(USB\VID_18D1&PID_05AC\VID_05AC)"}));
+    CHECK_FALSE(apple({R"(SWD\DAFUPNPPROVIDER\uuid:VID_05AC&1)"}));
+    CHECK_FALSE(is_apple_device(""));
 }
 
 TEST_CASE("un appareil Windows sans USB garde son identifiant entier")

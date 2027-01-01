@@ -143,6 +143,10 @@ MainFrame::MainFrame()
 
     summary_ = new wxStaticText(panel, wxID_ANY, fr("Choisissez une source et une destination, puis Analyser."));
     layout->Add(summary_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
+    notice_ = new wxStaticText(panel, wxID_ANY, {});
+    notice_->SetFont(notice_->GetFont().Bold());
+    notice_->Hide();
+    layout->Add(notice_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
     // La sélection : ce qui sera transféré.
     auto* choice = new wxBoxSizer(wxHORIZONTAL);
@@ -330,6 +334,7 @@ void MainFrame::on_analyse(wxCommandEvent&)
     destination_ = std::make_unique<DirectorySource>(destination_path);
     destination_root_ = destination_path;
     summary_->SetLabel({});
+    notice_->Hide();
     selection_->SetLabel({});
     transferred_ = false;
     set_running(true);
@@ -576,6 +581,10 @@ void MainFrame::show_analysis(Analysis analysis)
     if (analysis.free_space)
         text << fr("Espace libre en destination : ") << human_bytes(*analysis.free_space) << "\n";
     summary_->SetLabel(text);
+    if (source_->may_convert_photos()) {
+        notice_->SetLabel(conversion_text(fr(source_name_)) + "\n" + keep_originals_text());
+        notice_->Show();
+    }
     phase_->SetLabel(fr("Analyse terminée."));
 
     session_ = std::make_unique<TransferSession>(std::move(analysis));
@@ -934,7 +943,7 @@ void MainFrame::show_transfer_result(const TransferPlan& plan, const TransferRun
                                            : fr("Transfert interrompu : la source a disparu."));
         break;
     }
-    show_result(this, *session_, plan, run, destination_root_);
+    show_result(this, *session_, plan, run, *source_, destination_root_);
 }
 
 void MainFrame::open_viewer(wxWindow* parent, std::size_t index)
